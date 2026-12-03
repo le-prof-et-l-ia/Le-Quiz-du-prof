@@ -9,19 +9,59 @@ import {
 
 const PIN_RE = /^\d{6}$/;
 
+const ROBOTS_HEADER = {
+  'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet, noai, noimageai',
+};
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
-  'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet, noai, noimageai',
+  ...ROBOTS_HEADER,
 };
 
-function jsonResponse(data, status = 200) {
+function parseAllowedOrigins(env) {
+  return new Set(
+    String(env?.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim().replace(/\/$/, ''))
+      .filter(Boolean)
+  );
+}
+
+function verifierOrigine(request, env) {
+  const allowed = parseAllowedOrigins(env);
+  if (allowed.size === 0) {
+    return { ok: true, cors: CORS_HEADERS };
+  }
+  const origin = (request.headers.get('Origin') || '').trim().replace(/\/$/, '');
+  if (origin && allowed.has(origin)) {
+    return {
+      ok: true,
+      cors: {
+        'Access-Control-Allow-Origin': origin,
+        Vary: 'Origin',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        ...ROBOTS_HEADER,
+      },
+    };
+  }
+  return {
+    ok: false,
+    cors: {
+      Vary: 'Origin',
+      ...ROBOTS_HEADER,
+    },
+  };
+}
+
+function jsonResponse(data, status = 200, extraHeaders = CORS_HEADERS) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      ...CORS_HEADERS,
+      ...extraHeaders,
     },
   });
 }
@@ -1032,10 +1072,6 @@ export class QuizRoom extends DurableObject {
 
 export default {
   async fetch(request, env) {
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
     const url = new URL(request.url);
 
     if (url.pathname === '/robots.txt') {
@@ -1043,29 +1079,41 @@ export default {
         status: 200,
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
-          'X-Robots-Tag': 'noindex, nofollow, noarchive, nosnippet, noai, noimageai',
+          ...ROBOTS_HEADER,
         },
       });
     }
 
+    const check = verifierOrigine(request, env);
+
     if (url.pathname === '/health') {
-      return jsonResponse({ ok: true, service: 'lequizduprof' });
+      return jsonResponse({ ok: true, service: 'lequizduprof' }, 200, check.cors);
+    }
+
+    if (request.method === 'OPTIONS') {
+      if (!check.ok) {
+        return jsonResponse({ error: 'Origine non autorisée.' }, 403, check.cors);
+      }
+      return new Response(null, { status: 204, headers: check.cors });
     }
 
     if (url.pathname === '/api/create-room' && request.method === 'POST') {
+      if (!check.ok) {
+        return jsonResponse({ error: 'Origine non autorisée.' }, 403, check.cors);
+      }
       let body;
       try {
         body = await request.json();
       } catch {
-        return jsonResponse({ error: 'Requête JSON invalide.' }, 400);
+        return jsonResponse({ error: 'Requête JSON invalide.' }, 400, check.cors);
       }
 
       const expectedCode = String(env.TEACHER_CODE || '').trim();
       if (!expectedCode) {
-        return jsonResponse({ error: 'Code enseignant non configuré côté serveur.' }, 503);
+        return jsonResponse({ error: 'Code enseignant non configuré côté serveur.' }, 503, check.cors);
       }
       if (String(body.teacherCode || '').trim() !== expectedCode) {
-        return jsonResponse({ error: 'Code enseignant incorrect.' }, 403);
+        return jsonResponse({ error: 'Code enseignant incorrect.' }, 403, check.cors);
       }
 
       // Cherche un code PIN à 6 chiffres libre (jusqu'à 8 essais).
@@ -1092,18 +1140,21 @@ export default {
         body: JSON.stringify({ pin, hostSecret }),
       });
 
-      return jsonResponse({ pin, hostSecret });
+      return jsonResponse({ pin, hostSecret }, 200, check.cors);
     }
 
     if (url.pathname === '/ws') {
+      if (!check.ok) {
+        return jsonResponse({ error: 'Origine non autorisée.' }, 403, check.cors);
+      }
       const pin = (url.searchParams.get('room') || '').trim();
       if (!PIN_RE.test(pin)) {
-        return new Response('Code PIN invalide (6 chiffres attendus).', { status: 400 });
+        return new Response('Code PIN invalide (6 chiffres attendus).', { status: 400, headers: check.cors });
       }
       const stub = env.QUIZ_ROOM.get(env.QUIZ_ROOM.idFromName(pin));
       return stub.fetch(request);
     }
 
-    return new Response('Route introuvable.', { status: 404, headers: CORS_HEADERS });
+    return new Response('Route introuvable.', { status: 404, headers: check.cors });
   },
 };
