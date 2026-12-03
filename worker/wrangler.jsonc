@@ -1,0 +1,21 @@
+{
+  "name": "lequizduprof-salles",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "QUIZ_ROOM",
+        "class_name": "QuizRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "QuizRoom"
+      ]
+    }
+  ]
+}

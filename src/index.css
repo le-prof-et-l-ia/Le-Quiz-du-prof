@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #19282c;
+  --color-muted: #59676b;
+  --color-paper: #f7f5ef;
+  --color-cream: #fffdf8;
+  --color-line: #deded5;
+  --color-accent: #db663d;
+  --color-accent-dark: #ae4828;
+  --color-deep: #15383c;
+  --color-deeper: #0e2a2d;
+  --color-mint: #d5e9df;
+  --color-good: #1f8a5b;
+  --color-bad: #c93b2b;
+  --font-serif: Georgia, "Times New Roman", serif;
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  antialiased: true;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.stage-backdrop {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(45, 138, 130, 0.34) 0%, transparent 70%),
+    radial-gradient(circle at 85% 90%, rgba(219, 102, 61, 0.16) 0%, transparent 55%),
+    linear-gradient(170deg, #163b40 0%, #0d272a 55%, #071618 100%);
+}
+
+.tactile-btn {
+  border-bottom-width: 5px;
+  border-bottom-color: rgba(0, 0, 0, 0.32);
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.tactile-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.tactile-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 3px;
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translateY(-10vh) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(95vh) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -5%;
+  animation: confetti-fall 4.5s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
