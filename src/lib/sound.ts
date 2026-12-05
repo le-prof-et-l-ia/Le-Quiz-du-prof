@@ -1,5 +1,18 @@
-export type PisteMusique = 'salon' | 'question' | 'suspense' | 'podium';
-export type StyleMusiqueQuestion = 'auto' | 'question' | 'suspense' | 'salon';
+export type PisteMusique =
+  | 'salon'
+  | 'question'
+  | 'question_ludique_1'
+  | 'question_ludique_2'
+  | 'suspense'
+  | 'podium';
+export type StyleMusiqueQuestion =
+  | 'auto'
+  | 'alternance'
+  | 'question_ludique_1'
+  | 'question_ludique_2'
+  | 'question'
+  | 'suspense'
+  | 'salon';
 
 const MUTE_SFX_KEY = 'le-quiz-du-prof-mute';
 const MUTE_MUSIC_KEY = 'le-quiz-du-prof-music-mute';
@@ -9,6 +22,8 @@ const STYLE_MUSIC_KEY = 'le-quiz-du-prof-music-style';
 const FICHIERS_PISTES: Record<PisteMusique, string> = {
   salon: './sons/salle-attente.mp3',
   question: './sons/question-rythme.mp3',
+  question_ludique_1: './sons/question-ludique-1.mp3',
+  question_ludique_2: './sons/question-ludique-2.mp3',
   suspense: './sons/suspense-pari.mp3',
   podium: './sons/podium-fanfare.mp3',
 };
@@ -69,16 +84,60 @@ export function definirVolumeMusique(volume: number): void {
   musiqueFond.appliquerVolume(clamped);
 }
 
+const STYLES_MUSIQUE_VALIDES: ReadonlySet<string> = new Set<StyleMusiqueQuestion>([
+  'auto',
+  'alternance',
+  'question_ludique_1',
+  'question_ludique_2',
+  'question',
+  'suspense',
+  'salon',
+]);
+
 export function lireStyleMusiqueQuestion(): StyleMusiqueQuestion {
   try {
     const val = localStorage.getItem(STYLE_MUSIC_KEY);
-    if (val === 'auto' || val === 'question' || val === 'suspense' || val === 'salon') {
-      return val;
+    if (val && STYLES_MUSIQUE_VALIDES.has(val)) {
+      return val as StyleMusiqueQuestion;
     }
     return 'auto';
   } catch {
     return 'auto';
   }
+}
+
+export function choisirPisteQuestion(
+  questions: Array<{ type: string; multiplicateur?: string }>,
+  roundIndex: number,
+  style: StyleMusiqueQuestion
+): PisteMusique | null {
+  const courante = questions[roundIndex];
+  if (courante?.type === 'audio_ecoute') {
+    return null;
+  }
+  if (style === 'auto') {
+    if (courante?.multiplicateur === 'pari' || courante?.multiplicateur === 'double') {
+      return 'suspense';
+    }
+    let count = 0;
+    for (let i = 0; i < roundIndex; i += 1) {
+      const q = questions[i];
+      if (!q || q.type === 'audio_ecoute') continue;
+      if (q.multiplicateur === 'pari' || q.multiplicateur === 'double') continue;
+      count += 1;
+    }
+    return count % 2 === 0 ? 'question_ludique_1' : 'question_ludique_2';
+  }
+  if (style === 'alternance') {
+    let count = 0;
+    for (let i = 0; i < roundIndex; i += 1) {
+      const q = questions[i];
+      if (!q || q.type === 'audio_ecoute') continue;
+      count += 1;
+    }
+    return count % 2 === 0 ? 'question_ludique_1' : 'question_ludique_2';
+  }
+  return style;
 }
 
 export function definirStyleMusiqueQuestion(style: StyleMusiqueQuestion): void {
@@ -180,6 +239,13 @@ export const sonsJeu = {
   mauvaiseReponse() {
     jouerNote(246.94, 0.18, 0, 'triangle', 0.065, 900);
     jouerNote(185.0, 0.3, 0.13, 'triangle', 0.06, 750);
+  },
+  classement() {
+    // Arpège ascendant à l'ouverture du classement provisoire.
+    jouerNote(523.25, 0.1, 0, 'triangle', 0.065);
+    jouerNote(659.25, 0.1, 0.065, 'triangle', 0.07);
+    jouerNote(783.99, 0.12, 0.13, 'triangle', 0.075);
+    jouerNote(1046.5, 0.22, 0.195, 'sine', 0.07);
   },
   podium() {
     // Court roulement ascendant avant l'entrée des trompettes du podium.

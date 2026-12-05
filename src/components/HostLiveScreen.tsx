@@ -30,6 +30,7 @@ import {
 import { arreterSyntheseVocale, lireSyntheseVocale, resoudreMediaSrc } from '../lib/mediaUtils';
 import {
   StyleMusiqueQuestion,
+  choisirPisteQuestion,
   definirMusiqueCoupee,
   definirSonCoupe,
   definirStyleMusiqueQuestion,
@@ -43,7 +44,13 @@ import {
 } from '../lib/sound';
 import { formaterPin } from '../lib/textUtils';
 import { BadgeEquipe, TimerRing, resoudreEndpointsServeur } from './GamePrimitives';
-import { HostFinalPodiumView, HostLeaderboardView, HostStageQuestion, HostStageResults } from './HostStageView';
+import {
+  HostFinalPodiumView,
+  HostLeaderboardView,
+  HostStageQuestion,
+  HostStageResults,
+  PreviousStandings,
+} from './HostStageView';
 
 interface HostLiveScreenProps {
   quiz: QuizDocument;
@@ -86,6 +93,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
   const [wordCloud, setWordCloud] = useState<Array<{ mot: string; count: number }>>([]);
   const [pollLive, setPollLive] = useState<number[] | null>(null);
   const [results, setResults] = useState<RoundResultsPayload | null>(null);
+  const [previousStandings, setPreviousStandings] = useState<PreviousStandings | null>(null);
   const [finalSummary, setFinalSummary] = useState<FinalSummaryPayload | null>(null);
 
   const [muted, setMuted] = useState(() => estSonCoupe());
@@ -97,6 +105,8 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastResultsRef = useRef<RoundResultsPayload | null>(null);
   const playersCountRef = useRef(0);
   const questionBrute = quiz.questions[roundIndex] || quiz.questions[0];
 
@@ -155,6 +165,29 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
     };
   }, []);
 
+  // Fermeture du menu audio au clic extérieur ou avec Échap
+  useEffect(() => {
+    if (!showAudioMenu) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setShowAudioMenu(false);
+      }
+    }
+    function onPointerDown(e: MouseEvent | TouchEvent) {
+      if (audioMenuRef.current && !audioMenuRef.current.contains(e.target as Node)) {
+        setShowAudioMenu(false);
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [showAudioMenu]);
+
   // Pilotage automatique de la musique d'ambiance selon la phase de jeu
   useEffect(() => {
     if (musicMuted || phase === 'setup' || phase === 'reveal') {
@@ -174,18 +207,9 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
       return;
     }
     if (phase === 'question') {
-      if (questionBrute?.type === 'audio_ecoute') {
-        musiqueFond.jouer(null);
-        return;
-      }
-      if (styleQuestion === 'auto') {
-        const tendu = questionBrute?.multiplicateur === 'pari' || questionBrute?.multiplicateur === 'double';
-        musiqueFond.jouer(tendu ? 'suspense' : 'question');
-      } else {
-        musiqueFond.jouer(styleQuestion);
-      }
+      musiqueFond.jouer(choisirPisteQuestion(quiz.questions, roundIndex, styleQuestion));
     }
-  }, [phase, roundIndex, musicMuted, styleQuestion, questionBrute]);
+  }, [phase, roundIndex, musicMuted, styleQuestion, quiz.questions]);
 
   // Décompte visuel côté projecteur
   useEffect(() => {
@@ -346,12 +370,14 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
             setPollLive(msg.distribution || null);
             break;
           case 'ROUND_RESULTS':
+            lastResultsRef.current = msg;
             setResults(msg);
             setPhase('reveal');
             sonsJeu.revelation();
             break;
           case 'LEADERBOARD_SHOW':
             setPhase('leaderboard');
+            sonsJeu.classement();
             break;
           case 'FINAL_PODIUM':
             setFinalSummary(msg);
@@ -372,6 +398,20 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
   function lancerManche(idx: number) {
     const q = quiz.questions[idx];
     if (!q || !wsRef.current) return;
+    if (idx === 0) {
+      setPreviousStandings(null);
+      lastResultsRef.current = null;
+    } else if (lastResultsRef.current) {
+      const prevPlayers: PreviousStandings['players'] = {};
+      lastResultsRef.current.leaderboard.forEach((entry, rankIdx) => {
+        prevPlayers[entry.id] = { rank: rankIdx + 1, score: entry.score };
+      });
+      const prevTeams: PreviousStandings['teams'] = {};
+      lastResultsRef.current.teamLeaderboard.forEach((entry, rankIdx) => {
+        prevTeams[entry.teamIndex] = { rank: rankIdx + 1, scoreMoyen: entry.scoreMoyen };
+      });
+      setPreviousStandings({ players: prevPlayers, teams: prevTeams });
+    }
     // Résout les références media:<id> uniquement pour les médias utilisés par cette question afin de garder l'envoi léger.
     const mediasUtiles: Record<string, string> = {};
     const collect = (ref?: string) => {
@@ -512,7 +552,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
   return (
     <div className="stage-backdrop flex min-h-screen flex-col text-white">
       {/* Barre de contrôle enseignant */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black/20 px-4 py-3 backdrop-blur-xs sm:px-6">
+      <header className="relative z-50 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black/20 px-4 py-3 backdrop-blur-xs sm:px-6">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <button
             type="button"
@@ -550,7 +590,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
           </div>
         </div>
 
-        <div className="relative flex items-center gap-2">
+        <div ref={audioMenuRef} className="relative flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold">
             <Users className="h-3.5 w-3.5 text-mint" /> {players.length} joueur{players.length > 1 ? 's' : ''}
           </span>
@@ -591,7 +631,11 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
           </button>
 
           {showAudioMenu && (
-            <div className="absolute right-0 top-12 z-40 w-72 space-y-3 rounded-2xl border border-line bg-cream p-4 text-ink shadow-2xl">
+            <div
+              role="dialog"
+              aria-label="Ambiance sonore"
+              className="absolute right-0 top-12 z-50 w-72 space-y-3 rounded-2xl border border-line bg-cream p-4 text-ink shadow-2xl"
+            >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold uppercase tracking-wider text-deep">Ambiance sonore</span>
                 <button
@@ -643,8 +687,11 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
                   }}
                   className="w-full rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold"
                 >
-                  <option value="auto">Automatique (selon le type de manche)</option>
-                  <option value="question">Rythme quiz dynamique</option>
+                  <option value="auto">Automatique (alternance ludique + suspense)</option>
+                  <option value="alternance">Alternance ludique uniquement</option>
+                  <option value="question_ludique_1">Quiz ludique 1</option>
+                  <option value="question_ludique_2">Quiz ludique 2</option>
+                  <option value="question">Rythme quiz dynamique (classique)</option>
                   <option value="suspense">Suspense dramatique</option>
                   <option value="salon">Groove salle d’attente</option>
                 </select>
@@ -654,7 +701,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[92rem] flex-1 flex-col justify-center px-4 py-5 sm:px-8">
+      <main className="relative z-0 mx-auto flex w-full max-w-[92rem] flex-1 flex-col justify-center px-4 py-5 sm:px-8">
         <AnimatePresence mode="wait">
         <motion.div
           key={`${phase}-${roundIndex}`}
@@ -881,23 +928,23 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
             />
 
             <div className="flex flex-wrap justify-end gap-3">
-              {results.aDesPoints && roundIndex < quiz.questions.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => wsRef.current?.send(JSON.stringify({ type: 'SHOW_LEADERBOARD' }))}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/25 cursor-pointer"
-                >
-                  <Trophy className="h-4 w-4" /> Classement intermédiaire
-                </button>
-              )}
               {roundIndex < quiz.questions.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => lancerManche(roundIndex + 1)}
-                  className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
-                >
-                  Question suivante <SkipForward className="h-4 w-4" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => lancerManche(roundIndex + 1)}
+                    className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/25 cursor-pointer"
+                  >
+                    Passer à la question suivante <SkipForward className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'SHOW_LEADERBOARD' }))}
+                    className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
+                  >
+                    <Trophy className="h-4 w-4" /> Classement provisoire
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -911,10 +958,16 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
           </div>
         )}
 
-        {/* Classement intermédiaire */}
+        {/* Classement provisoire */}
         {phase === 'leaderboard' && results && (
           <div className="space-y-5">
-            <HostLeaderboardView leaderboard={results.leaderboard} teamLeaderboard={results.teamLeaderboard} />
+            <HostLeaderboardView
+              leaderboard={results.leaderboard}
+              teamLeaderboard={results.teamLeaderboard}
+              roundIndex={roundIndex}
+              totalQuestions={quiz.questions.length}
+              previousStandings={previousStandings}
+            />
             <div className="flex justify-end">
               <button
                 type="button"

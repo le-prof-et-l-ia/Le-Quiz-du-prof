@@ -45,6 +45,12 @@ export default function PlayerLiveScreen({ pin, pseudo, onQuitter }: PlayerLiveS
   const [remaining, setRemaining] = useState(20);
   const [betChoice, setBetChoice] = useState<'prudent' | 'quitte_ou_double' | null>(null);
   const [playerResult, setPlayerResult] = useState<PlayerResultMsg | null>(null);
+  const [leaderboardRank, setLeaderboardRank] = useState<{
+    rank: number;
+    total: number;
+    gapAhead: number | null;
+    aheadName: string | null;
+  } | null>(null);
   const [finalSummary, setFinalSummary] = useState<FinalSummaryPayload | null>(null);
   const [playerId, setPlayerId] = useState('');
 
@@ -125,6 +131,7 @@ export default function PlayerLiveScreen({ pin, pseudo, onQuitter }: PlayerLiveS
           setLocked(msg.locked);
           setBetChoice(null);
           setPlayerResult(null);
+          setLeaderboardRank(null);
           setRemaining(7);
           setPhase('betting');
           break;
@@ -137,6 +144,7 @@ export default function PlayerLiveScreen({ pin, pseudo, onQuitter }: PlayerLiveS
           setQuestion(msg.question);
           setLocked(msg.locked);
           setPlayerResult(null);
+          setLeaderboardRank(null);
           setRemaining(msg.question?.dureeSecondes || 20);
           setPhase('question');
           break;
@@ -161,6 +169,20 @@ export default function PlayerLiveScreen({ pin, pseudo, onQuitter }: PlayerLiveS
           break;
 
         case 'LEADERBOARD_SHOW':
+          if (Array.isArray(msg.leaderboard)) {
+            const list = msg.leaderboard as Array<{ id: string; name: string; score: number }>;
+            const idx = list.findIndex((p) => p.id === myIdRef.current);
+            if (idx >= 0) {
+              const me = list[idx];
+              const ahead = idx > 0 ? list[idx - 1] : null;
+              setLeaderboardRank({
+                rank: idx + 1,
+                total: list.length,
+                gapAhead: ahead ? Math.max(0, ahead.score - me.score) : null,
+                aheadName: ahead ? ahead.name : null,
+              });
+            }
+          }
           setPhase('leaderboard');
           break;
 
@@ -385,6 +407,16 @@ export default function PlayerLiveScreen({ pin, pseudo, onQuitter }: PlayerLiveS
           <div className="space-y-3 rounded-3xl border border-white/15 bg-white/10 p-8 text-center">
             <Trophy className="mx-auto h-10 w-10 text-amber-300" />
             <h2 className="font-serif text-2xl font-bold">Regardez le classement au tableau !</h2>
+            {leaderboardRank ? (
+              <p className="text-base font-bold text-mint">
+                Vous êtes {leaderboardRank.rank === 1 ? '1er' : `${leaderboardRank.rank}e`} sur {leaderboardRank.total}
+                {leaderboardRank.rank === 1
+                  ? ' · En tête du classement !'
+                  : leaderboardRank.aheadName && leaderboardRank.gapAhead !== null
+                  ? ` · À ${leaderboardRank.gapAhead} pt${leaderboardRank.gapAhead > 1 ? 's' : ''} de ${leaderboardRank.aheadName}`
+                  : ''}
+              </p>
+            ) : null}
             <p className="text-sm text-white/80">Votre score : {score} pts</p>
           </div>
         )}

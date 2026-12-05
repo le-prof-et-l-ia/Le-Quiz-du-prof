@@ -1,5 +1,18 @@
+import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { Award, CheckCircle2, EyeOff, Flame, Lock, Sparkles, Trophy, Volume2, Zap } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Crown,
+  EyeOff,
+  Flame,
+  Lock,
+  Rocket,
+  Sparkles,
+  Trophy,
+  Volume2,
+  Zap,
+} from 'lucide-react';
 import {
   COULEURS_EQUIPES,
   FinalSummaryPayload,
@@ -7,7 +20,12 @@ import {
   Question,
   RoundResultsPayload,
 } from '../types';
-import { ConfettiBurst, FormeChoix, PALETTE_CHOIX } from './GamePrimitives';
+import { BadgeEquipe, ConfettiBurst, FormeChoix, PALETTE_CHOIX } from './GamePrimitives';
+
+export interface PreviousStandings {
+  players: Record<string, { rank: number; score: number }>;
+  teams: Record<number, { rank: number; scoreMoyen: number }>;
+}
 
 interface HostStageQuestionProps {
   questionBrute: Question;
@@ -566,70 +584,340 @@ function EpingleResultsOverlay({
   );
 }
 
+function AnimatedScore({
+  from,
+  to,
+  active,
+  instant,
+}: {
+  from: number;
+  to: number;
+  active: boolean;
+  instant: boolean;
+}) {
+  const [val, setVal] = useState(instant ? to : from);
+
+  useEffect(() => {
+    if (instant) {
+      setVal(to);
+      return;
+    }
+    if (!active) {
+      setVal(from);
+      return;
+    }
+    if (from === to) {
+      setVal(to);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now();
+    const duration = 650;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setVal(Math.round(from + (to - from) * eased));
+      if (t < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [from, to, active, instant]);
+
+  return <>{val}</>;
+}
+
 export function HostLeaderboardView({
   leaderboard,
   teamLeaderboard,
+  roundIndex,
+  totalQuestions,
+  previousStandings,
 }: {
   leaderboard: RoundResultsPayload['leaderboard'];
   teamLeaderboard: RoundResultsPayload['teamLeaderboard'];
+  roundIndex: number;
+  totalQuestions: number;
+  previousStandings: PreviousStandings | null;
 }) {
+  const prefersReducedMotion = useMemo(
+    () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    []
+  );
+
+  const enriched = useMemo(
+    () =>
+      leaderboard.map((p, idx) => {
+        const newRank = idx + 1;
+        const prev = previousStandings?.players[p.id];
+        const prevRank = prev ? prev.rank : newRank;
+        const prevScore = prev ? prev.score : 0;
+        const rankGain = prev ? prev.rank - newRank : 0;
+        return {
+          ...p,
+          newRank,
+          prevRank,
+          prevScore,
+          rankGain,
+        };
+      }),
+    [leaderboard, previousStandings]
+  );
+
+  const hasRankOrScoreChange = useMemo(() => {
+    if (!previousStandings || prefersReducedMotion) return false;
+    return enriched.some((p) => p.prevRank !== p.newRank || p.prevScore !== p.score);
+  }, [enriched, previousStandings, prefersReducedMotion]);
+
+  const [settled, setSettled] = useState(!hasRankOrScoreChange);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    setShowAll(false);
+    if (!hasRankOrScoreChange) {
+      setSettled(true);
+      return;
+    }
+    setSettled(false);
+    const timer = window.setTimeout(() => setSettled(true), 650);
+    return () => window.clearTimeout(timer);
+  }, [hasRankOrScoreChange, roundIndex, leaderboard]);
+
+  const highlight = useMemo(() => {
+    if (enriched.length === 0) return null;
+    const leader = enriched[0];
+    if (previousStandings) {
+      const prevLeaderId = Object.entries(previousStandings.players).find(([, v]) => v.rank === 1)?.[0];
+      if (prevLeaderId && prevLeaderId !== leader.id && leader.score > 0) {
+        return { kind: 'crown' as const, text: `${leader.name} prend la tête du classement !` };
+      }
+    }
+    const biggestClimber = [...enriched].sort((a, b) => b.rankGain - a.rankGain)[0];
+    if (biggestClimber && biggestClimber.rankGain >= 2) {
+      return {
+        kind: 'rocket' as const,
+        text: `${biggestClimber.name} grimpe de ${biggestClimber.rankGain} places !`,
+      };
+    }
+    const hotStreaker = [...enriched].sort((a, b) => b.streak - a.streak)[0];
+    if (hotStreaker && hotStreaker.streak >= 3) {
+      return {
+        kind: 'flame' as const,
+        text: `${hotStreaker.name} enchaîne ${hotStreaker.streak} bonnes réponses !`,
+      };
+    }
+    if (enriched.length >= 2 && leader.score > 0 && leader.score - enriched[1].score <= 300) {
+      const gap = leader.score - enriched[1].score;
+      return {
+        kind: 'zap' as const,
+        text: gap === 0 ? 'Égalité parfaite en tête !' : `Coude à coude en tête : ${gap} pt${gap > 1 ? 's' : ''} d’écart !`,
+      };
+    }
+    return null;
+  }, [enriched, previousStandings]);
+
+  const orderedEntries = useMemo(() => {
+    const base = settled
+      ? enriched
+      : [...enriched].sort((a, b) => a.prevRank - b.prevRank || a.newRank - b.newRank);
+    return showAll ? base : base.slice(0, 5);
+  }, [enriched, settled, showAll]);
+
+  const maxScore = Math.max(1, enriched[0]?.score || 0);
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1 text-xs font-bold uppercase tracking-wider text-mint sm:text-sm">
+            <Trophy className="h-3.5 w-3.5" />
+            Classement provisoire · Question {roundIndex + 1} / {totalQuestions}
+          </span>
+          <h2 className="mt-2 font-serif text-3xl font-bold text-white sm:text-4xl">Tableau des scores</h2>
+        </div>
+
+        {highlight && (
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.25 }}
+            className="inline-flex items-center gap-2 rounded-full border border-amber-300/60 bg-amber-100 px-4 py-2 text-sm font-extrabold text-amber-950 shadow-lg sm:text-base"
+          >
+            {highlight.kind === 'crown' && <Crown className="h-4 w-4 text-amber-600" />}
+            {highlight.kind === 'rocket' && <Rocket className="h-4 w-4 text-accent" />}
+            {highlight.kind === 'flame' && <Flame className="h-4 w-4 text-orange-600" />}
+            {highlight.kind === 'zap' && <Zap className="h-4 w-4 text-amber-600" />}
+            <span>{highlight.text}</span>
+          </motion.div>
+        )}
+      </div>
+
       {teamLeaderboard.length > 0 && (
-        <div className="rounded-3xl border border-white/15 bg-white/95 p-7 text-ink shadow-2xl">
-          <h2 className="mb-4 font-serif text-3xl font-bold sm:text-4xl">Classement des équipes (score moyen)</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-3xl border border-white/15 bg-white/95 p-6 text-ink shadow-2xl">
+          <h3 className="mb-4 font-serif text-2xl font-bold sm:text-3xl">Classement des équipes (score moyen)</h3>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {teamLeaderboard.map((t, idx) => {
               const info = COULEURS_EQUIPES[t.teamIndex % COULEURS_EQUIPES.length];
+              const prevTeam = previousStandings?.teams[t.teamIndex];
+              const teamGain = prevTeam ? prevTeam.rank - (idx + 1) : 0;
               return (
-                <div key={t.teamIndex} className="rounded-2xl border border-line bg-paper p-5">
-                  <div className="flex items-center justify-between">
+                <motion.div
+                  key={t.teamIndex}
+                  layout={!prefersReducedMotion}
+                  transition={{ type: 'spring', stiffness: 180, damping: 22 }}
+                  className="rounded-2xl border border-line bg-paper p-4 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
                     <span
-                      className="rounded-full px-3 py-1 text-sm font-bold text-white"
+                      className="rounded-full px-3 py-1 text-xs font-bold text-white sm:text-sm"
                       style={{ backgroundColor: info.bg }}
                     >
                       #{idx + 1} · {t.name}
                     </span>
-                    <span className="text-sm text-muted">{t.membersCount} j.</span>
+                    <span className="text-xs font-semibold text-muted">{t.membersCount} j.</span>
                   </div>
-                  <div className="mt-2 font-mono text-2xl font-extrabold text-ink sm:text-3xl">{t.scoreMoyen} pts</div>
-                </div>
+                  <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                    <div className="font-mono text-2xl font-extrabold text-ink sm:text-3xl">
+                      {t.scoreMoyen} <span className="text-sm font-bold text-muted">pts</span>
+                    </div>
+                    {settled && teamGain !== 0 && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
+                          teamGain > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {teamGain > 0 ? `▲ +${teamGain}` : `▼ ${Math.abs(teamGain)}`}
+                      </span>
+                    )}
+                  </div>
+                </motion.div>
               );
             })}
           </div>
         </div>
       )}
 
-      <div className="rounded-3xl border border-white/15 bg-white/95 p-7 text-ink shadow-2xl">
-        <h2 className="mb-4 font-serif text-3xl font-bold sm:text-4xl">Top joueurs</h2>
-        <div className="space-y-2.5">
-          {leaderboard.slice(0, 8).map((p, idx) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between rounded-2xl border border-line bg-paper px-5 py-3.5"
+      <div className="rounded-3xl border border-white/15 bg-white/95 p-6 text-ink shadow-2xl sm:p-7">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-serif text-2xl font-bold sm:text-3xl">
+            {showAll || enriched.length <= 5 ? 'Classement individuel' : 'Top 5'}
+          </h3>
+          {enriched.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className="rounded-xl border border-line bg-paper px-3.5 py-1.5 text-xs font-bold text-deep hover:border-deep cursor-pointer sm:text-sm"
             >
-              <div className="flex items-center gap-3.5">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-deep font-mono text-base font-bold text-cream">
-                  {idx + 1}
-                </span>
-                <span className="text-xl font-bold sm:text-2xl">{p.name}</span>
-                {p.streak >= 2 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">
-                    <Flame className="h-4 w-4" /> {p.streak}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-3.5 font-mono">
-                {p.delta !== 0 && (
-                  <span className={`text-base font-bold sm:text-lg ${p.delta > 0 ? 'text-good' : 'text-bad'}`}>
-                    {p.delta > 0 ? `+${p.delta}` : p.delta}
-                  </span>
-                )}
-                <span className="text-2xl font-extrabold text-ink sm:text-3xl">{p.score}</span>
-              </div>
-            </div>
-          ))}
+              {showAll ? 'Revenir au top 5' : `Afficher les ${enriched.length} participants`}
+            </button>
+          )}
         </div>
+
+        {enriched.length === 0 ? (
+          <p className="py-8 text-center text-base text-muted">Aucun participant classé pour l’instant.</p>
+        ) : (
+          <div className="space-y-3">
+            {orderedEntries.map((p) => {
+              const displayedRank = settled ? p.newRank : p.prevRank;
+              const displayedScore = settled ? p.score : p.prevScore;
+              const barPct = maxScore > 0 && p.score > 0 ? Math.max(4, Math.round((displayedScore / maxScore) * 100)) : 0;
+
+              const cardTheme =
+                displayedRank === 1
+                  ? 'border-amber-400 bg-gradient-to-r from-amber-50 via-amber-100/70 to-white ring-2 ring-amber-300/60 shadow-md'
+                  : displayedRank === 2
+                  ? 'border-slate-300 bg-gradient-to-r from-slate-100/90 to-white shadow-xs'
+                  : displayedRank === 3
+                  ? 'border-orange-300 bg-gradient-to-r from-orange-50/90 to-white shadow-xs'
+                  : 'border-line bg-white';
+
+              const rankBadgeTheme =
+                displayedRank === 1
+                  ? 'bg-amber-400 text-amber-950'
+                  : displayedRank === 2
+                  ? 'bg-slate-300 text-slate-900'
+                  : displayedRank === 3
+                  ? 'bg-orange-300 text-orange-950'
+                  : 'bg-deep text-cream';
+
+              return (
+                <motion.div
+                  key={p.id}
+                  layout={!prefersReducedMotion}
+                  transition={{ type: 'spring', stiffness: 170, damping: 22 }}
+                  className={`rounded-2xl border px-4 py-3.5 sm:px-5 ${cardTheme}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl font-mono text-lg font-black shadow-xs ${rankBadgeTheme}`}
+                      >
+                        {displayedRank === 1 ? <Crown className="h-5 w-5" /> : displayedRank}
+                      </span>
+                      <span className="truncate text-xl font-extrabold sm:text-2xl">{p.name}</span>
+                      {p.teamIndex !== null && <BadgeEquipe teamIndex={p.teamIndex} />}
+                      {p.streak >= 2 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900 sm:text-sm">
+                          <Flame className="h-3.5 w-3.5 text-orange-600" /> {p.streak}
+                        </span>
+                      )}
+                      {settled && p.rankGain !== 0 && (
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                            p.rankGain > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {p.rankGain > 0 ? `▲ +${p.rankGain}` : `▼ ${Math.abs(p.rankGain)}`}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 font-mono">
+                      {settled && p.delta !== 0 && (
+                        <motion.span
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.25 }}
+                          className={`rounded-lg px-2.5 py-1 text-sm font-extrabold sm:text-base ${
+                            p.delta > 0 ? 'bg-emerald-100 text-good' : 'bg-red-100 text-bad'
+                          }`}
+                        >
+                          {p.delta > 0 ? `+${p.delta}` : p.delta}
+                        </motion.span>
+                      )}
+                      <span className="min-w-20 text-right text-2xl font-black text-ink sm:text-3xl">
+                        <AnimatedScore
+                          from={p.prevScore}
+                          to={p.score}
+                          active={settled}
+                          instant={prefersReducedMotion}
+                        />
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-black/8">
+                    <motion.div
+                      initial={false}
+                      animate={{ width: `${barPct}%` }}
+                      transition={{ duration: prefersReducedMotion ? 0 : 0.65, ease: 'easeOut' }}
+                      className={`h-full rounded-full ${
+                        displayedRank === 1
+                          ? 'bg-amber-400'
+                          : displayedRank === 2
+                          ? 'bg-slate-400'
+                          : displayedRank === 3
+                          ? 'bg-orange-400'
+                          : 'bg-deep'
+                      }`}
+                    />
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

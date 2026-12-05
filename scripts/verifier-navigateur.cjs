@@ -19,6 +19,7 @@ async function main() {
   fs.mkdirSync(scratchDir, { recursive: true });
   const quizIndicesPath = path.join(scratchDir, 'quiz-indices-test.quiz.json');
   const quizCurseurPath = path.join(scratchDir, 'quiz-curseur-test.quiz.json');
+  const quizLeaderboardPath = path.join(scratchDir, 'quiz-leaderboard-test.quiz.json');
   const toolRoot = path.join(process.env.LOCALAPPDATA, 'Programs', 'CodexCliTools');
   const { chromium, expect } = require(path.join(toolRoot, 'node_modules', '@playwright', 'test'));
 
@@ -79,6 +80,33 @@ async function main() {
     const svgCount = await hostPage.locator('svg').count();
     expect(svgCount).toBeGreaterThan(2);
     await hostPage.screenshot({ path: path.join(scratchDir, '03-salon-qr.png') });
+
+    // Vérifier que les nouvelles pistes musicales répondent en HTTP 200
+    for (const track of ['sons/question-ludique-1.mp3', 'sons/question-ludique-2.mp3']) {
+      const resTrack = await hostPage.request.get(new URL(track, baseUrl).toString());
+      expect(resTrack.status()).toBe(200);
+      const bodyTrack = await resTrack.body();
+      expect(bodyTrack.length).toBeGreaterThan(10000);
+    }
+
+    // Vérifier que le popup Ambiance sonore s'affiche au premier plan dans le salon d'attente
+    await hostPage.locator('button[title="Réglages audio"]').click();
+    const audioDialogLobby = hostPage.getByRole('dialog', { name: 'Ambiance sonore' });
+    await expect(audioDialogLobby).toBeVisible();
+    const lobbyTopCheck = await audioDialogLobby.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const points = [
+        [r.left + r.width / 2, r.top + r.height / 2],
+        [r.left + 24, r.bottom - 24],
+      ];
+      return points.every(([x, y]) => {
+        const stack = document.elementsFromPoint(x, y);
+        return stack.length > 0 && el.contains(stack[0]);
+      });
+    });
+    expect(lobbyTopCheck).toBe(true);
+    await hostPage.screenshot({ path: path.join(scratchDir, '08-lobby-reglages-audio.png') });
+    await audioDialogLobby.getByRole('button', { name: 'Fermer' }).click();
 
     // 3. Rejoindre depuis une seconde page (vue joueur mobile)
     const playerPage = await context.newPage();
@@ -209,11 +237,134 @@ async function main() {
     await expect(playerCurseur.getByText('Bravo !')).toBeVisible({ timeout: 12000 });
     await playerCurseur.close();
 
+    // 7. Vérifier le classement provisoire (style Kahoot) sur 3 questions + popup audio au premier plan sur le podium final
+    await hostPage.getByRole('button', { name: 'Quitter' }).click();
+    const quizLeaderboard = {
+      formatVersion: 1,
+      id: 'quiz-test-leaderboard',
+      titre: 'Test classement provisoire',
+      niveau: 'B1',
+      creeLe: '2026-12-05T00:00:00.000Z',
+      modifieLe: '2026-12-05T00:00:00.000Z',
+      medias: {},
+      questions: [
+        {
+          id: 'lb-1',
+          type: 'qcm_unique',
+          titre: 'Question 1 : capitale de la France ?',
+          choix: ['Paris', 'Lyon', 'Marseille', 'Lille'],
+          indexCorrect: 0,
+          dureeSecondes: 20,
+          multiplicateur: 'normal',
+        },
+        {
+          id: 'lb-2',
+          type: 'qcm_unique',
+          titre: 'Question 2 : fleuve de Paris ?',
+          choix: ['La Loire', 'La Seine', 'Le Rhône', 'La Garonne'],
+          indexCorrect: 1,
+          dureeSecondes: 20,
+          multiplicateur: 'normal',
+        },
+        {
+          id: 'lb-3',
+          type: 'qcm_unique',
+          titre: 'Question 3 : couleur du ciel ?',
+          choix: ['Bleu', 'Vert', 'Rouge', 'Jaune'],
+          indexCorrect: 0,
+          dureeSecondes: 20,
+          multiplicateur: 'normal',
+        },
+      ],
+    };
+    fs.writeFileSync(quizLeaderboardPath, JSON.stringify(quizLeaderboard), 'utf8');
+    await hostPage.locator('input[type="file"]').setInputFiles(quizLeaderboardPath);
+    await expect(hostPage.getByText(/Quiz « Test classement provisoire » importé/)).toBeVisible({ timeout: 10000 });
+
+    const articleLb = hostPage.locator('article').filter({ hasText: 'Test classement provisoire' }).first();
+    await articleLb.getByRole('button', { name: 'Lancer en direct' }).click();
+    await hostPage.getByLabel('Code enseignant').fill(teacherCode);
+    await hostPage.getByRole('button', { name: /Générer le code PIN/i }).click();
+    await expect(hostPage.getByText(/Salle d’attente/)).toBeVisible({ timeout: 10000 });
+    const pinLbBadge = await hostPage.getByText(/PIN : \d{3} \d{3}/).textContent();
+    const pinLb = pinLbBadge.replace(/\D/g, '');
+
+    const p1 = await context.newPage();
+    p1.setViewportSize({ width: 390, height: 844 });
+    p1.on('pageerror', (err) => errors.push(`p1 pageerror: ${err.message}`));
+    await p1.goto(`${baseUrl}?pin=${pinLb}`, { waitUntil: 'networkidle' });
+    await p1.getByLabel('Votre pseudo').fill('Camille');
+    await p1.getByRole('button', { name: 'Entrer dans la salle' }).click();
+
+    const p2 = await context.newPage();
+    p2.setViewportSize({ width: 390, height: 844 });
+    p2.on('pageerror', (err) => errors.push(`p2 pageerror: ${err.message}`));
+    await p2.goto(`${baseUrl}?pin=${pinLb}`, { waitUntil: 'networkidle' });
+    await p2.getByLabel('Votre pseudo').fill('Léo');
+    await p2.getByRole('button', { name: 'Entrer dans la salle' }).click();
+    await expect(hostPage.getByText('Salle d’attente (2 participants)')).toBeVisible({ timeout: 10000 });
+
+    // Q1 : Camille juste, Léo faux
+    await hostPage.getByRole('button', { name: 'Démarrer le quiz' }).click();
+    await expect(p1.getByRole('button', { name: 'Paris' })).toBeVisible({ timeout: 10000 });
+    await p1.getByRole('button', { name: 'Paris' }).click();
+    await p2.getByRole('button', { name: 'Lyon' }).click();
+    await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
+    await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
+    await expect(hostPage.getByText('Classement provisoire · Question 1 / 3')).toBeVisible({ timeout: 10000 });
+    await expect(hostPage.getByRole('heading', { name: 'Tableau des scores' })).toBeVisible();
+    await expect(p1.getByText(/Vous êtes 1er sur 2/)).toBeVisible({ timeout: 10000 });
+    await expect(p2.getByText(/Vous êtes 2e sur 2/)).toBeVisible({ timeout: 10000 });
+    await hostPage.waitForTimeout(800);
+    await hostPage.screenshot({ path: path.join(scratchDir, '09-classement-provisoire-q1.png') });
+
+    // Q2 : Léo juste rapidement, Camille faux -> dépassement
+    await hostPage.getByRole('button', { name: 'Question suivante' }).click();
+    await expect(p2.getByRole('button', { name: 'La Seine' })).toBeVisible({ timeout: 10000 });
+    await p2.getByRole('button', { name: 'La Seine' }).click();
+    await p1.getByRole('button', { name: 'La Loire' }).click();
+    await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
+    await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
+    await expect(hostPage.getByText('Classement provisoire · Question 2 / 3')).toBeVisible({ timeout: 10000 });
+    await hostPage.waitForTimeout(1500);
+    await hostPage.screenshot({ path: path.join(scratchDir, '10-classement-provisoire-q2.png') });
+
+    // Q3 : vers le podium final + vérification du popup Ambiance sonore au premier plan
+    await hostPage.getByRole('button', { name: 'Question suivante' }).click();
+    await expect(p1.getByRole('button', { name: 'Bleu' })).toBeVisible({ timeout: 10000 });
+    await p1.getByRole('button', { name: 'Bleu' }).click();
+    await p2.getByRole('button', { name: 'Bleu' }).click();
+    await expect(hostPage.getByRole('button', { name: 'Afficher le podium final' })).toBeVisible({ timeout: 10000 });
+    await hostPage.getByRole('button', { name: 'Afficher le podium final' }).click();
+    await expect(hostPage.getByRole('heading', { name: /Félicitations à tous les participants/i })).toBeVisible({ timeout: 10000 });
+    await hostPage.waitForTimeout(600);
+
+    await hostPage.locator('button[title="Réglages audio"]').click();
+    const audioDialogPodium = hostPage.getByRole('dialog', { name: 'Ambiance sonore' });
+    await expect(audioDialogPodium).toBeVisible();
+    const podiumTopCheck = await audioDialogPodium.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const points = [
+        [r.left + r.width / 2, r.top + r.height / 2],
+        [r.left + 24, r.bottom - 24],
+      ];
+      return points.every(([x, y]) => {
+        const stack = document.elementsFromPoint(x, y);
+        return stack.length > 0 && el.contains(stack[0]);
+      });
+    });
+    expect(podiumTopCheck).toBe(true);
+    await hostPage.screenshot({ path: path.join(scratchDir, '11-podium-reglages-audio.png') });
+
+    await p1.close();
+    await p2.close();
+
     expect(errors).toEqual([]);
     console.log(JSON.stringify({ ok: true, pin, errors: 0 }));
   } finally {
     fs.rmSync(quizIndicesPath, { force: true });
     fs.rmSync(quizCurseurPath, { force: true });
+    fs.rmSync(quizLeaderboardPath, { force: true });
     await browser.close();
   }
 }
