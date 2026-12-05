@@ -302,62 +302,119 @@ async function main() {
     await p2.goto(`${baseUrl}?pin=${pinLb}`, { waitUntil: 'networkidle' });
     await p2.getByLabel('Votre pseudo').fill('Léo');
     await p2.getByRole('button', { name: 'Entrer dans la salle' }).click();
-    await expect(hostPage.getByText('Salle d’attente (2 participants)')).toBeVisible({ timeout: 10000 });
 
-    // Q1 : Camille juste, Léo faux
-    await hostPage.getByRole('button', { name: 'Démarrer le quiz' }).click();
-    await expect(p1.getByRole('button', { name: 'Paris' })).toBeVisible({ timeout: 10000 });
-    await p1.getByRole('button', { name: 'Paris' }).click();
-    await p2.getByRole('button', { name: 'Lyon' }).click();
-    await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
-    await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
-    await expect(hostPage.getByText('Classement provisoire · Question 1 / 3')).toBeVisible({ timeout: 10000 });
-    await expect(hostPage.getByRole('heading', { name: 'Tableau des scores' })).toBeVisible();
-    await expect(p1.getByText(/Vous êtes 1er sur 2/)).toBeVisible({ timeout: 10000 });
-    await expect(p2.getByText(/Vous êtes 2e sur 2/)).toBeVisible({ timeout: 10000 });
-    await hostPage.waitForTimeout(800);
-    await hostPage.screenshot({ path: path.join(scratchDir, '09-classement-provisoire-q1.png') });
-
-    // Q2 : Léo juste rapidement, Camille faux -> dépassement
-    await hostPage.getByRole('button', { name: 'Question suivante' }).click();
-    await expect(p2.getByRole('button', { name: 'La Seine' })).toBeVisible({ timeout: 10000 });
-    await p2.getByRole('button', { name: 'La Seine' }).click();
-    await p1.getByRole('button', { name: 'La Loire' }).click();
-    await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
-    await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
-    await expect(hostPage.getByText('Classement provisoire · Question 2 / 3')).toBeVisible({ timeout: 10000 });
-    await hostPage.waitForTimeout(1500);
-    await hostPage.screenshot({ path: path.join(scratchDir, '10-classement-provisoire-q2.png') });
-
-    // Q3 : vers le podium final + vérification du popup Ambiance sonore au premier plan
-    await hostPage.getByRole('button', { name: 'Question suivante' }).click();
-    await expect(p1.getByRole('button', { name: 'Bleu' })).toBeVisible({ timeout: 10000 });
-    await p1.getByRole('button', { name: 'Bleu' }).click();
-    await p2.getByRole('button', { name: 'Bleu' }).click();
-    await expect(hostPage.getByRole('button', { name: 'Afficher le podium final' })).toBeVisible({ timeout: 10000 });
-    await hostPage.getByRole('button', { name: 'Afficher le podium final' }).click();
-    await expect(hostPage.getByRole('heading', { name: /Félicitations à tous les participants/i })).toBeVisible({ timeout: 10000 });
-    await hostPage.waitForTimeout(600);
-
-    await hostPage.locator('button[title="Réglages audio"]').click();
-    const audioDialogPodium = hostPage.getByRole('dialog', { name: 'Ambiance sonore' });
-    await expect(audioDialogPodium).toBeVisible();
-    const podiumTopCheck = await audioDialogPodium.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const points = [
-        [r.left + r.width / 2, r.top + r.height / 2],
-        [r.left + 24, r.bottom - 24],
-      ];
-      return points.every(([x, y]) => {
-        const stack = document.elementsFromPoint(x, y);
-        return stack.length > 0 && el.contains(stack[0]);
+    // Ajouter 10 participants WebSocket légers pour vérifier le Top 10 (12 joueurs au total)
+    const wsBaseUrl = baseUrl.replace(/^http/, 'ws').replace(/\/$/, '');
+    const bots = [];
+    for (let b = 3; b <= 12; b += 1) {
+      const ws = new WebSocket(`${wsBaseUrl}/ws?room=${pinLb}&role=player&name=${encodeURIComponent(`Élève-${b}`)}`);
+      await new Promise((res, rej) => {
+        ws.addEventListener('open', res, { once: true });
+        ws.addEventListener('error', () => rej(new Error(`Bot ${b} WS error`)), { once: true });
       });
-    });
-    expect(podiumTopCheck).toBe(true);
-    await hostPage.screenshot({ path: path.join(scratchDir, '11-podium-reglages-audio.png') });
+      bots.push(ws);
+    }
+    const answerBots = (payloadFn) => {
+      bots.forEach((ws, idx) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'SUBMIT_ANSWER', payload: payloadFn(idx) }));
+        }
+      });
+    };
 
-    await p1.close();
-    await p2.close();
+    try {
+      await expect(hostPage.getByText('Salle d’attente (12 participants)')).toBeVisible({ timeout: 10000 });
+
+      // Q1 : Camille + quelques bots justes, Léo faux -> contrôle du grand QR sur les résultats et le Top 10
+      await hostPage.getByRole('button', { name: 'Démarrer le quiz' }).click();
+      await expect(p1.getByRole('button', { name: 'Paris' })).toBeVisible({ timeout: 10000 });
+      await p1.getByRole('button', { name: 'Paris' }).click();
+      await p2.getByRole('button', { name: 'Lyon' }).click();
+      answerBots((idx) => ({ index: idx < 6 ? 0 : 1 }));
+
+      await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
+      await hostPage.waitForTimeout(350);
+      const headerBoxReveal = await hostPage.locator('header').boundingBox();
+      const qrBoxReveal = await hostPage.locator('[data-testid="qr-acces-intermediaire"]').boundingBox();
+      expect(headerBoxReveal).not.toBeNull();
+      expect(qrBoxReveal).not.toBeNull();
+      expect(headerBoxReveal.height).toBeLessThanOrEqual(80);
+      expect(qrBoxReveal.width).toBeGreaterThanOrEqual(160);
+      expect(qrBoxReveal.height).toBeGreaterThanOrEqual(160);
+      expect(qrBoxReveal.y).toBeGreaterThanOrEqual(headerBoxReveal.y + headerBoxReveal.height - 2);
+      await hostPage.screenshot({ path: path.join(scratchDir, '10-reveal-qr-grand.png') });
+
+      await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
+      await expect(hostPage.getByText('Classement provisoire · Question 1 / 3')).toBeVisible({ timeout: 10000 });
+      await expect(hostPage.getByRole('heading', { name: 'Tableau des scores' })).toBeVisible();
+      await expect(hostPage.getByRole('heading', { name: 'Top 10' })).toBeVisible();
+      await expect(hostPage.getByRole('button', { name: 'Afficher les 12 participants' })).toBeVisible();
+      await expect(p1.getByText(/Vous êtes 1er sur 12/)).toBeVisible({ timeout: 10000 });
+      await expect(p2.getByText(/Vous êtes \d+e sur 12/)).toBeVisible({ timeout: 10000 });
+
+      const qrBoxLb = await hostPage.locator('[data-testid="qr-acces-intermediaire"]').boundingBox();
+      expect(qrBoxLb).not.toBeNull();
+      expect(qrBoxLb.width).toBeGreaterThanOrEqual(160);
+      expect(qrBoxLb.height).toBeGreaterThanOrEqual(160);
+
+      await hostPage.setViewportSize({ width: 1366, height: 768 });
+      await hostPage.waitForTimeout(800);
+      const nextBtnBox768 = await hostPage.getByRole('button', { name: 'Question suivante' }).boundingBox();
+      expect(nextBtnBox768).not.toBeNull();
+      expect(nextBtnBox768.y + nextBtnBox768.height).toBeLessThanOrEqual(768);
+      await hostPage.screenshot({ path: path.join(scratchDir, '09-classement-provisoire-top10.png') });
+      await hostPage.setViewportSize({ width: 1366, height: 900 });
+
+      // Q2 : Léo juste rapidement, Camille faux -> dépassement
+      await hostPage.getByRole('button', { name: 'Question suivante' }).click();
+      await expect(p2.getByRole('button', { name: 'La Seine' })).toBeVisible({ timeout: 10000 });
+      await p2.getByRole('button', { name: 'La Seine' }).click();
+      await p1.getByRole('button', { name: 'La Loire' }).click();
+      answerBots(() => ({ index: 0 }));
+      await expect(hostPage.getByRole('button', { name: 'Classement provisoire' })).toBeVisible({ timeout: 10000 });
+      await hostPage.getByRole('button', { name: 'Classement provisoire' }).click();
+      await expect(hostPage.getByText('Classement provisoire · Question 2 / 3')).toBeVisible({ timeout: 10000 });
+      await hostPage.waitForTimeout(1500);
+      await hostPage.screenshot({ path: path.join(scratchDir, '10-classement-provisoire-q2.png') });
+
+      // Q3 : vers le podium final + vérification du popup Ambiance sonore au premier plan
+      await hostPage.getByRole('button', { name: 'Question suivante' }).click();
+      await expect(p1.getByRole('button', { name: 'Bleu' })).toBeVisible({ timeout: 10000 });
+      await p1.getByRole('button', { name: 'Bleu' }).click();
+      await p2.getByRole('button', { name: 'Bleu' }).click();
+      answerBots(() => ({ index: 0 }));
+      await expect(hostPage.getByRole('button', { name: 'Afficher le podium final' })).toBeVisible({ timeout: 10000 });
+      await hostPage.getByRole('button', { name: 'Afficher le podium final' }).click();
+      await expect(hostPage.getByRole('heading', { name: /Félicitations à tous les participants/i })).toBeVisible({ timeout: 10000 });
+      await hostPage.waitForTimeout(600);
+
+      await hostPage.locator('button[title="Réglages audio"]').click();
+      const audioDialogPodium = hostPage.getByRole('dialog', { name: 'Ambiance sonore' });
+      await expect(audioDialogPodium).toBeVisible();
+      const podiumTopCheck = await audioDialogPodium.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const points = [
+          [r.left + r.width / 2, r.top + r.height / 2],
+          [r.left + 24, r.bottom - 24],
+        ];
+        return points.every(([x, y]) => {
+          const stack = document.elementsFromPoint(x, y);
+          return stack.length > 0 && el.contains(stack[0]);
+        });
+      });
+      expect(podiumTopCheck).toBe(true);
+      await hostPage.screenshot({ path: path.join(scratchDir, '11-podium-reglages-audio.png') });
+    } finally {
+      for (const ws of bots) {
+        try {
+          ws.close();
+        } catch {
+          // Ignore
+        }
+      }
+      await p1.close();
+      await p2.close();
+    }
 
     expect(errors).toEqual([]);
     console.log(JSON.stringify({ ok: true, pin, errors: 0 }));

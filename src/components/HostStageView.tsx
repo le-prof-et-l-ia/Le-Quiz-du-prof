@@ -721,20 +721,21 @@ export function HostLeaderboardView({
     const base = settled
       ? enriched
       : [...enriched].sort((a, b) => a.prevRank - b.prevRank || a.newRank - b.newRank);
-    return showAll ? base : base.slice(0, 5);
+    return showAll ? base : base.slice(0, 10);
   }, [enriched, settled, showAll]);
 
+  const dense = orderedEntries.length > 5;
   const maxScore = Math.max(1, enriched[0]?.score || 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1 text-xs font-bold uppercase tracking-wider text-mint sm:text-sm">
+    <div className={dense ? 'space-y-2.5' : 'space-y-4'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="font-serif text-2xl font-bold text-white sm:text-3xl">Tableau des scores</h2>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-bold uppercase tracking-wider text-mint">
             <Trophy className="h-3.5 w-3.5" />
             Classement provisoire · Question {roundIndex + 1} / {totalQuestions}
           </span>
-          <h2 className="mt-2 font-serif text-3xl font-bold text-white sm:text-4xl">Tableau des scores</h2>
         </div>
 
         {highlight && (
@@ -742,7 +743,7 @@ export function HostLeaderboardView({
             initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.25 }}
-            className="inline-flex items-center gap-2 rounded-full border border-amber-300/60 bg-amber-100 px-4 py-2 text-sm font-extrabold text-amber-950 shadow-lg sm:text-base"
+            className="inline-flex items-center gap-2 rounded-full border border-amber-300/60 bg-amber-100 px-3.5 py-1.5 text-xs font-extrabold text-amber-950 shadow-lg sm:text-sm"
           >
             {highlight.kind === 'crown' && <Crown className="h-4 w-4 text-amber-600" />}
             {highlight.kind === 'rocket' && <Rocket className="h-4 w-4 text-accent" />}
@@ -754,9 +755,9 @@ export function HostLeaderboardView({
       </div>
 
       {teamLeaderboard.length > 0 && (
-        <div className="rounded-3xl border border-white/15 bg-white/95 p-6 text-ink shadow-2xl">
-          <h3 className="mb-4 font-serif text-2xl font-bold sm:text-3xl">Classement des équipes (score moyen)</h3>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-3xl border border-white/15 bg-white/95 p-4 text-ink shadow-2xl">
+          <h3 className="mb-2.5 font-serif text-xl font-bold sm:text-2xl">Classement des équipes (score moyen)</h3>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             {teamLeaderboard.map((t, idx) => {
               const info = COULEURS_EQUIPES[t.teamIndex % COULEURS_EQUIPES.length];
               const prevTeam = previousStandings?.teams[t.teamIndex];
@@ -766,20 +767,20 @@ export function HostLeaderboardView({
                   key={t.teamIndex}
                   layout={!prefersReducedMotion}
                   transition={{ type: 'spring', stiffness: 180, damping: 22 }}
-                  className="rounded-2xl border border-line bg-paper p-4 shadow-xs"
+                  className="rounded-2xl border border-line bg-paper p-3 shadow-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
-                      className="rounded-full px-3 py-1 text-xs font-bold text-white sm:text-sm"
+                      className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
                       style={{ backgroundColor: info.bg }}
                     >
                       #{idx + 1} · {t.name}
                     </span>
                     <span className="text-xs font-semibold text-muted">{t.membersCount} j.</span>
                   </div>
-                  <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                    <div className="font-mono text-2xl font-extrabold text-ink sm:text-3xl">
-                      {t.scoreMoyen} <span className="text-sm font-bold text-muted">pts</span>
+                  <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                    <div className="font-mono text-xl font-extrabold text-ink sm:text-2xl">
+                      {t.scoreMoyen} <span className="text-xs font-bold text-muted">pts</span>
                     </div>
                     {settled && teamGain !== 0 && (
                       <span
@@ -798,18 +799,22 @@ export function HostLeaderboardView({
         </div>
       )}
 
-      <div className="rounded-3xl border border-white/15 bg-white/95 p-6 text-ink shadow-2xl sm:p-7">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-serif text-2xl font-bold sm:text-3xl">
-            {showAll || enriched.length <= 5 ? 'Classement individuel' : 'Top 5'}
+      <div
+        className={`rounded-3xl border border-white/15 bg-white/95 text-ink shadow-2xl ${
+          dense ? 'p-3 sm:p-3.5' : 'p-5 sm:p-6'
+        }`}
+      >
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${dense ? 'mb-2' : 'mb-3.5'}`}>
+          <h3 className={`font-serif font-bold ${dense ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'}`}>
+            {showAll || enriched.length <= 10 ? 'Classement individuel' : 'Top 10'}
           </h3>
-          {enriched.length > 5 && (
+          {enriched.length > 10 && (
             <button
               type="button"
               onClick={() => setShowAll((v) => !v)}
-              className="rounded-xl border border-line bg-paper px-3.5 py-1.5 text-xs font-bold text-deep hover:border-deep cursor-pointer sm:text-sm"
+              className="rounded-xl border border-line bg-paper px-3 py-1 text-xs font-bold text-deep hover:border-deep cursor-pointer sm:text-sm"
             >
-              {showAll ? 'Revenir au top 5' : `Afficher les ${enriched.length} participants`}
+              {showAll ? 'Revenir au top 10' : `Afficher les ${enriched.length} participants`}
             </button>
           )}
         </div>
@@ -817,7 +822,7 @@ export function HostLeaderboardView({
         {enriched.length === 0 ? (
           <p className="py-8 text-center text-base text-muted">Aucun participant classé pour l’instant.</p>
         ) : (
-          <div className="space-y-3">
+          <div className={dense ? 'space-y-1' : 'space-y-2.5'}>
             {orderedEntries.map((p) => {
               const displayedRank = settled ? p.newRank : p.prevRank;
               const displayedScore = settled ? p.score : p.prevScore;
@@ -846,25 +851,39 @@ export function HostLeaderboardView({
                   key={p.id}
                   layout={!prefersReducedMotion}
                   transition={{ type: 'spring', stiffness: 170, damping: 22 }}
-                  className={`rounded-2xl border px-4 py-3.5 sm:px-5 ${cardTheme}`}
+                  className={`relative overflow-hidden rounded-2xl border ${
+                    dense ? 'px-3.5 py-1 pb-2' : 'px-4 py-3 pb-4 sm:px-5'
+                  } ${cardTheme}`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl font-mono text-lg font-black shadow-xs ${rankBadgeTheme}`}
+                        className={`grid shrink-0 place-items-center rounded-xl font-mono font-black shadow-xs ${
+                          dense ? 'h-7 w-7 text-sm' : 'h-10 w-10 text-lg'
+                        } ${rankBadgeTheme}`}
                       >
-                        {displayedRank === 1 ? <Crown className="h-5 w-5" /> : displayedRank}
+                        {displayedRank === 1 ? (
+                          <Crown className={dense ? 'h-4 w-4' : 'h-5 w-5'} />
+                        ) : (
+                          displayedRank
+                        )}
                       </span>
-                      <span className="truncate text-xl font-extrabold sm:text-2xl">{p.name}</span>
+                      <span
+                        className={`truncate font-extrabold ${
+                          dense ? 'text-base sm:text-lg' : 'text-xl sm:text-2xl'
+                        }`}
+                      >
+                        {p.name}
+                      </span>
                       {p.teamIndex !== null && <BadgeEquipe teamIndex={p.teamIndex} />}
                       {p.streak >= 2 && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900 sm:text-sm">
-                          <Flame className="h-3.5 w-3.5 text-orange-600" /> {p.streak}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900">
+                          <Flame className="h-3 w-3 text-orange-600" /> {p.streak}
                         </span>
                       )}
                       {settled && p.rankGain !== 0 && (
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-extrabold ${
                             p.rankGain > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
                           }`}
                         >
@@ -873,20 +892,24 @@ export function HostLeaderboardView({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-3 font-mono">
+                    <div className="flex items-center gap-2.5 font-mono">
                       {settled && p.delta !== 0 && (
                         <motion.span
                           initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.25 }}
-                          className={`rounded-lg px-2.5 py-1 text-sm font-extrabold sm:text-base ${
-                            p.delta > 0 ? 'bg-emerald-100 text-good' : 'bg-red-100 text-bad'
-                          }`}
+                          className={`rounded-lg px-2 py-0.5 font-extrabold ${
+                            dense ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                          } ${p.delta > 0 ? 'bg-emerald-100 text-good' : 'bg-red-100 text-bad'}`}
                         >
                           {p.delta > 0 ? `+${p.delta}` : p.delta}
                         </motion.span>
                       )}
-                      <span className="min-w-20 text-right text-2xl font-black text-ink sm:text-3xl">
+                      <span
+                        className={`min-w-16 text-right font-black text-ink ${
+                          dense ? 'text-lg sm:text-xl' : 'text-2xl sm:text-3xl'
+                        }`}
+                      >
                         <AnimatedScore
                           from={p.prevScore}
                           to={p.score}
@@ -897,12 +920,12 @@ export function HostLeaderboardView({
                     </div>
                   </div>
 
-                  <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-black/8">
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-black/8">
                     <motion.div
                       initial={false}
                       animate={{ width: `${barPct}%` }}
                       transition={{ duration: prefersReducedMotion ? 0 : 0.65, ease: 'easeOut' }}
-                      className={`h-full rounded-full ${
+                      className={`h-full ${
                         displayedRank === 1
                           ? 'bg-amber-400'
                           : displayedRank === 2

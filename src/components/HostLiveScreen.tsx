@@ -456,6 +456,39 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
     definirMusiqueCoupee(next);
   }
 
+  const carteAccesRapide =
+    (phase === 'reveal' || phase === 'leaderboard') && joinUrl ? (
+      <aside
+        aria-label="Accès rapide à la salle"
+        className="rounded-3xl border border-white/15 bg-white/96 p-4 text-center text-ink shadow-2xl"
+      >
+        <p className="text-[11px] font-bold uppercase tracking-widest text-muted">Rejoindre la salle</p>
+        <a
+          href={joinUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Ouvrir le lien d’accès à la salle (nouvel onglet)"
+          title={joinUrl}
+          className="group block"
+        >
+          {qrSvg && (
+            <span
+              data-testid="qr-acces-intermediaire"
+              aria-hidden="true"
+              className="mx-auto mt-2.5 block size-44 rounded-xl border border-line bg-white p-1.5 shadow-xs transition-transform group-hover:scale-[1.02] [&>svg]:size-full"
+              dangerouslySetInnerHTML={{ __html: qrSvg }}
+            />
+          )}
+          <div className="mt-2.5 rounded-xl bg-paper px-3 py-1.5 font-mono text-xl font-black tracking-[0.14em] text-deep">
+            {formaterPin(pin)}
+          </div>
+          <span className="mt-2 block break-all font-mono text-[11px] leading-snug text-deep underline underline-offset-2 group-hover:text-accent">
+            {joinUrl.replace(/^https?:\/\//, '')}
+          </span>
+        </a>
+      </aside>
+    ) : null;
+
   if (phase === 'setup') {
     return (
       <div className="stage-backdrop flex min-h-screen items-center justify-center p-4 text-white">
@@ -562,32 +595,9 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
             <ArrowLeft className="h-3.5 w-3.5" /> Quitter
           </button>
           <span className="font-serif text-base font-bold sm:text-lg">{quiz.titre}</span>
-          <div className="inline-flex min-w-0 max-w-full items-center gap-2">
-            <span className="shrink-0 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-mint">
-              PIN : {formaterPin(pin)}
-            </span>
-            {(phase === 'reveal' || phase === 'leaderboard') && joinUrl && (
-              <a
-                href={joinUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Ouvrir le lien d’accès à la salle (nouvel onglet)"
-                title={joinUrl}
-                className="inline-flex min-w-0 items-center gap-2 rounded-md text-xs text-mint hover:text-white"
-              >
-                {qrSvg && (
-                  <span
-                    aria-hidden="true"
-                    className="block size-12 shrink-0 rounded-md bg-white p-1 [&>svg]:size-full"
-                    dangerouslySetInnerHTML={{ __html: qrSvg }}
-                  />
-                )}
-                <span className="max-w-48 break-all font-mono leading-tight underline underline-offset-2">
-                  {joinUrl.replace(/^https?:\/\//, '')}
-                </span>
-              </a>
-            )}
-          </div>
+          <span className="shrink-0 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-mint">
+            PIN : {formaterPin(pin)}
+          </span>
         </div>
 
         <div ref={audioMenuRef} className="relative flex items-center gap-2">
@@ -701,7 +711,11 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
         </div>
       </header>
 
-      <main className="relative z-0 mx-auto flex w-full max-w-[92rem] flex-1 flex-col justify-center px-4 py-5 sm:px-8">
+      <main
+        className={`relative z-0 mx-auto flex w-full max-w-[92rem] flex-1 flex-col justify-center px-4 sm:px-8 ${
+          phase === 'leaderboard' ? 'py-2 sm:py-3' : 'py-5'
+        }`}
+      >
         <AnimatePresence mode="wait">
         <motion.div
           key={`${phase}-${roundIndex}`}
@@ -917,65 +931,71 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
 
         {/* Résultats de la manche */}
         {phase === 'reveal' && results && (
-          <div className="space-y-5">
-            <HostStageResults
-              questionBrute={
-                questionBrute.type === 'epingle_image'
-                  ? { ...questionBrute, imageCible: resoudreMediaSrc(questionBrute.imageCible, quiz.medias) || '' }
-                  : questionBrute
-              }
-              results={results}
-            />
+          <div className={carteAccesRapide ? 'grid items-start gap-5 lg:grid-cols-[232px_minmax(0,1fr)]' : ''}>
+            {carteAccesRapide && <div className="order-2 lg:order-1">{carteAccesRapide}</div>}
+            <div className={`space-y-4 ${carteAccesRapide ? 'order-1 lg:order-2' : ''}`}>
+              <HostStageResults
+                questionBrute={
+                  questionBrute.type === 'epingle_image'
+                    ? { ...questionBrute, imageCible: resoudreMediaSrc(questionBrute.imageCible, quiz.medias) || '' }
+                    : questionBrute
+                }
+                results={results}
+              />
 
-            <div className="flex flex-wrap justify-end gap-3">
-              {roundIndex < quiz.questions.length - 1 ? (
-                <>
+              <div className="flex flex-wrap justify-end gap-3">
+                {roundIndex < quiz.questions.length - 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => lancerManche(roundIndex + 1)}
+                      className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/25 cursor-pointer"
+                    >
+                      Passer à la question suivante <SkipForward className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => wsRef.current?.send(JSON.stringify({ type: 'SHOW_LEADERBOARD' }))}
+                      className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
+                    >
+                      <Trophy className="h-4 w-4" /> Classement provisoire
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => lancerManche(roundIndex + 1)}
-                    className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-5 py-3 text-sm font-bold text-white hover:bg-white/25 cursor-pointer"
-                  >
-                    Passer à la question suivante <SkipForward className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'SHOW_LEADERBOARD' }))}
+                    onClick={() => wsRef.current?.send(JSON.stringify({ type: 'FINISH_QUIZ' }))}
                     className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
                   >
-                    <Trophy className="h-4 w-4" /> Classement provisoire
+                    <Trophy className="h-4 w-4" /> Afficher le podium final
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => wsRef.current?.send(JSON.stringify({ type: 'FINISH_QUIZ' }))}
-                  className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
-                >
-                  <Trophy className="h-4 w-4" /> Afficher le podium final
-                </button>
-              )}
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* Classement provisoire */}
         {phase === 'leaderboard' && results && (
-          <div className="space-y-5">
-            <HostLeaderboardView
-              leaderboard={results.leaderboard}
-              teamLeaderboard={results.teamLeaderboard}
-              roundIndex={roundIndex}
-              totalQuestions={quiz.questions.length}
-              previousStandings={previousStandings}
-            />
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => lancerManche(roundIndex + 1)}
-                className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-3 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
-              >
-                Question suivante <SkipForward className="h-4 w-4" />
-              </button>
+          <div className={carteAccesRapide ? 'grid items-start gap-5 lg:grid-cols-[232px_minmax(0,1fr)]' : ''}>
+            {carteAccesRapide && <div className="order-2 lg:order-1">{carteAccesRapide}</div>}
+            <div className={`space-y-3 ${carteAccesRapide ? 'order-1 lg:order-2' : ''}`}>
+              <HostLeaderboardView
+                leaderboard={results.leaderboard}
+                teamLeaderboard={results.teamLeaderboard}
+                roundIndex={roundIndex}
+                totalQuestions={quiz.questions.length}
+                previousStandings={previousStandings}
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => lancerManche(roundIndex + 1)}
+                  className="tactile-btn inline-flex items-center gap-2 rounded-2xl bg-accent px-6 py-2.5 text-base font-bold text-white hover:bg-accent-dark cursor-pointer"
+                >
+                  Question suivante <SkipForward className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </div>
         )}
