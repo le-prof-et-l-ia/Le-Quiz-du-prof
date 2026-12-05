@@ -513,7 +513,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
     <div className="stage-backdrop flex min-h-screen flex-col text-white">
       {/* Barre de contrôle enseignant */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-black/20 px-4 py-3 backdrop-blur-xs sm:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <button
             type="button"
             onClick={onQuitter}
@@ -522,9 +522,32 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
             <ArrowLeft className="h-3.5 w-3.5" /> Quitter
           </button>
           <span className="font-serif text-base font-bold sm:text-lg">{quiz.titre}</span>
-          <span className="rounded-lg bg-white/15 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-mint">
-            PIN : {formaterPin(pin)}
-          </span>
+          <div className="inline-flex min-w-0 max-w-full items-center gap-2">
+            <span className="shrink-0 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-mint">
+              PIN : {formaterPin(pin)}
+            </span>
+            {(phase === 'reveal' || phase === 'leaderboard') && joinUrl && (
+              <a
+                href={joinUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Ouvrir le lien d’accès à la salle (nouvel onglet)"
+                title={joinUrl}
+                className="inline-flex min-w-0 items-center gap-2 rounded-md text-xs text-mint hover:text-white"
+              >
+                {qrSvg && (
+                  <span
+                    aria-hidden="true"
+                    className="block size-12 shrink-0 rounded-md bg-white p-1 [&>svg]:size-full"
+                    dangerouslySetInnerHTML={{ __html: qrSvg }}
+                  />
+                )}
+                <span className="max-w-48 break-all font-mono leading-tight underline underline-offset-2">
+                  {joinUrl.replace(/^https?:\/\//, '')}
+                </span>
+              </a>
+            )}
+          </div>
         </div>
 
         <div className="relative flex items-center gap-2">
