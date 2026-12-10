@@ -235,7 +235,9 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
   // Passage automatique de la phase pari vers la question après 7 s
   useEffect(() => {
     if (phase === 'betting' && remaining === 0) {
-      wsRef.current?.send(JSON.stringify({ type: 'END_BETTING' }));
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'END_BETTING' }));
+      }
     }
   }, [phase, remaining]);
 
@@ -245,10 +247,23 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
     const sec = questionBrute?.type === 'audio_ecoute' ? questionBrute.verrouillerPendantEcouteSecondes : 0;
     if (sec <= 0) return;
     const timer = setTimeout(() => {
-      wsRef.current?.send(JSON.stringify({ type: 'UNLOCK_ANSWERS' }));
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'UNLOCK_ANSWERS' }));
+      }
     }, sec * 1000);
     return () => clearTimeout(timer);
   }, [phase, locked, roundIndex, questionBrute]);
+
+  // Révélation automatique lorsque le temps imparti est écoulé
+  useEffect(() => {
+    if (phase !== 'question' || remaining > 0) return;
+    const timer = setTimeout(() => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'REVEAL_ROUND' }));
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [phase, roundIndex, remaining]);
 
   // Révélation automatique une fois que le dernier participant a répondu (le bouton manuel reste disponible en cas de déconnexion).
   useEffect(() => {
@@ -256,7 +271,9 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
     const total = expectedPlayersCount > 0 ? expectedPlayersCount : players.length;
     if (total <= 0 || answeredCount < total) return;
     const timer = setTimeout(() => {
-      wsRef.current?.send(JSON.stringify({ type: 'REVEAL_ROUND' }));
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({ type: 'REVEAL_ROUND' }));
+      }
     }, 700);
     return () => clearTimeout(timer);
   }, [phase, roundIndex, answeredCount, expectedPlayersCount, players.length]);
@@ -345,7 +362,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
             setWordCloud([]);
             setPollLive(null);
             setResults(null);
-            setRemaining(msg.question?.dureeSecondes || 20);
+            setRemaining(Math.max(1, Number(msg.question?.dureeSecondes) || 20));
             setPhase('question');
             sonsJeu.lancementManche();
             setTimeout(() => jouerAudioQuestion(), 200);
@@ -713,7 +730,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
 
       <main
         className={`relative z-0 mx-auto flex w-full max-w-[92rem] flex-1 flex-col justify-center px-4 sm:px-8 ${
-          phase === 'leaderboard' ? 'py-2 sm:py-3' : 'py-5'
+          phase === 'leaderboard' || phase === 'question' ? 'py-2 sm:py-3' : 'py-5'
         }`}
       >
         <AnimatePresence mode="wait">
@@ -879,7 +896,7 @@ export default function HostLiveScreen({ quiz, onQuitter }: HostLiveScreenProps)
 
         {/* Question en cours */}
         {phase === 'question' && publicQuestion && (
-          <div className="space-y-5">
+          <div className="space-y-3 sm:space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex flex-wrap items-center gap-3">
                 <span className="rounded-full bg-white/15 px-4 py-1.5 text-sm font-bold sm:text-base lg:text-lg">

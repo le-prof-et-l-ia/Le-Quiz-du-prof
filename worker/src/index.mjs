@@ -349,6 +349,14 @@ export class QuizRoom extends DurableObject {
       }));
   }
 
+  getAnsweredCount() {
+    return Number(
+      this.ctx.storage.sql
+        .exec('SELECT COUNT(*) AS c FROM answers a INNER JOIN players p ON p.id = a.player_id WHERE p.kicked = 0')
+        .one().c || 0
+    );
+  }
+
   sendJson(ws, payload) {
     try {
       ws.send(JSON.stringify(payload));
@@ -454,6 +462,9 @@ export class QuizRoom extends DurableObject {
         const targetId = String(msg.playerId || '');
         if (!targetId) return;
         this.ctx.storage.sql.exec('UPDATE players SET kicked = 1 WHERE id = ?', targetId);
+        this.ctx.storage.sql.exec('DELETE FROM answers WHERE player_id = ?', targetId);
+        this.ctx.storage.sql.exec('DELETE FROM bets WHERE player_id = ?', targetId);
+        this.ctx.storage.sql.exec('DELETE FROM drafts WHERE player_id = ?', targetId);
         for (const sock of this.ctx.getWebSockets(`p:${targetId}`)) {
           this.sendJson(sock, { type: 'KICKED' });
           try {
@@ -500,7 +511,6 @@ export class QuizRoom extends DurableObject {
           locked: hasAudioLock,
           clueStep: 0,
           openedAt,
-          answerCount: 0,
         };
         this.saveMeta(meta);
 
@@ -605,7 +615,6 @@ export class QuizRoom extends DurableObject {
               evalRes.deltaPoints,
               evalRes.bonusSerie
             );
-            meta.round.answerCount = Number(meta.round.answerCount || 0) + 1;
           }
         }
 
@@ -852,7 +861,6 @@ export class QuizRoom extends DurableObject {
       evalRes.bonusSerie
     );
 
-    meta.round.answerCount = Number(meta.round.answerCount || 0) + 1;
     this.sendJson(ws, { type: 'ANSWER_ACK', elapsedMs });
 
     if (question.type === 'nuage_mots') {
@@ -866,21 +874,22 @@ export class QuizRoom extends DurableObject {
       this.broadcastHosts({ type: 'POLL_LIVE', distribution: counts });
     }
 
-    this.scheduleProgressBroadcast(meta.round.answerCount);
+    this.scheduleProgressBroadcast(meta.round.roundIndex);
   }
 
-  scheduleProgressBroadcast(answeredCount) {
-    const totalPlayers = this.ctx.storage.sql
-      .exec('SELECT COUNT(*) AS c FROM players WHERE kicked = 0')
-      .one().c;
+  scheduleProgressBroadcast(roundIndex) {
+    const answeredCount = this.getAnsweredCount();
+    const totalPlayers = Number(
+      this.ctx.storage.sql.exec('SELECT COUNT(*) AS c FROM players WHERE kicked = 0').one().c || 0
+    );
 
     const now = Date.now();
-    if (now - this.lastProgressBroadcastAt >= 80 || answeredCount >= Number(totalPlayers)) {
+    if (now - this.lastProgressBroadcastAt >= 80 || answeredCount >= totalPlayers) {
       this.lastProgressBroadcastAt = now;
       this.broadcastHosts({
         type: 'ROUND_PROGRESS',
         answeredCount,
-        playersCount: Number(totalPlayers),
+        playersCount: totalPlayers,
       });
       return;
     }
@@ -889,13 +898,19 @@ export class QuizRoom extends DurableObject {
       this.progressTimerPending = true;
       setTimeout(() => {
         this.progressTimerPending = false;
-        const count = this.ctx.storage.sql.exec('SELECT COUNT(*) AS c FROM answers').one().c;
-        const total = this.ctx.storage.sql.exec('SELECT COUNT(*) AS c FROM players WHERE kicked = 0').one().c;
+        const currentMeta = this.getMeta();
+        if (!currentMeta || currentMeta.phase !== 'question' || currentMeta.round?.roundIndex !== roundIndex) {
+          return;
+        }
+        const count = this.getAnsweredCount();
+        const total = Number(
+          this.ctx.storage.sql.exec('SELECT COUNT(*) AS c FROM players WHERE kicked = 0').one().c || 0
+        );
         this.lastProgressBroadcastAt = Date.now();
         this.broadcastHosts({
           type: 'ROUND_PROGRESS',
-          answeredCount: Number(count),
-          playersCount: Number(total),
+          answeredCount: count,
+          playersCount: total,
         });
       }, 90);
     }

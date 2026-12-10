@@ -276,6 +276,81 @@ async function main() {
 
   for (const p of players) p.ws.close();
   hostWs.close();
+
+  // 6. Test de montée à 35 participants en vagues espacées (vérification de la monotonie de ROUND_PROGRESS)
+  const createRes35 = await fetch(`${BASE}/api/create-room`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ teacherCode: TEACHER_CODE }),
+  });
+  assert.equal(createRes35.status, 200);
+  const room35 = await createRes35.json();
+  const hostWs35 = await openWs(`${WS_BASE}/ws?room=${room35.pin}&role=host&hostSecret=${room35.hostSecret}`);
+  await hostWs35.nextMsg((m) => m.type === 'HOST_WELCOME');
+
+  const progressEvents = [];
+  hostWs35.addEventListener('message', (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'ROUND_PROGRESS') {
+      progressEvents.push({ answeredCount: m.answeredCount, playersCount: m.playersCount });
+    }
+  });
+
+  const players35 = [];
+  for (let i = 0; i < 35; i += 1) {
+    const pWs = await openWs(`${WS_BASE}/ws?room=${room35.pin}&role=player&name=${encodeURIComponent(`Eleve35-${i + 1}`)}`);
+    await pWs.nextMsg((m) => m.type === 'PLAYER_WELCOME');
+    players35.push(pWs);
+  }
+
+  hostWs35.send(
+    JSON.stringify({
+      type: 'START_ROUND',
+      roundIndex: 0,
+      totalQuestions: 1,
+      question: QUESTIONS_TEST[0],
+      medias: {},
+    })
+  );
+  await hostWs35.nextMsg((m) => m.type === 'QUESTION_OPEN');
+  await Promise.all(players35.map((ws) => ws.nextMsg((m) => m.type === 'QUESTION_OPEN')));
+
+  // Vague 1 : 29 participants répondent
+  await Promise.all(
+    players35.slice(0, 29).map(async (ws) => {
+      ws.send(JSON.stringify({ type: 'SUBMIT_ANSWER', payload: PAYLOADS_BON.q1 }));
+      await ws.nextMsg((m) => m.type === 'ANSWER_ACK');
+    })
+  );
+
+  await new Promise((r) => setTimeout(r, 250));
+
+  // Vague 2 : les 6 derniers participants (30e à 35e) répondent
+  await Promise.all(
+    players35.slice(29).map(async (ws) => {
+      ws.send(JSON.stringify({ type: 'SUBMIT_ANSWER', payload: PAYLOADS_BON.q1 }));
+      await ws.nextMsg((m) => m.type === 'ANSWER_ACK');
+    })
+  );
+
+  await new Promise((r) => setTimeout(r, 150));
+
+  assert.ok(progressEvents.length > 0, 'Au moins un événement ROUND_PROGRESS attendu');
+  let maxSeen = 0;
+  for (const ev of progressEvents) {
+    assert.ok(ev.answeredCount >= maxSeen, `Régression du compteur détectée : ${ev.answeredCount} < ${maxSeen}`);
+    maxSeen = ev.answeredCount;
+  }
+  const lastProgress = progressEvents[progressEvents.length - 1];
+  assert.equal(lastProgress.answeredCount, 35, 'Le dernier ROUND_PROGRESS doit indiquer 35 réponses');
+  assert.equal(lastProgress.playersCount, 35, 'Le dernier ROUND_PROGRESS doit indiquer 35 joueurs');
+
+  hostWs35.send(JSON.stringify({ type: 'REVEAL_ROUND' }));
+  const results35 = await hostWs35.nextMsg((m) => m.type === 'ROUND_RESULTS');
+  assert.equal(results35.answeredCount, 35, 'ROUND_RESULTS doit comptabiliser 35 réponses');
+
+  for (const ws of players35) ws.close();
+  hostWs35.close();
 }
 
 main().catch((err) => {

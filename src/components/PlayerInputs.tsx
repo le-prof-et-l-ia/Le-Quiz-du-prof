@@ -610,7 +610,7 @@ export default function PlayerInputs({ question, locked, remaining, onDraftChang
               }}
               className="relative mx-auto w-fit cursor-crosshair overflow-hidden rounded-2xl border border-line"
             >
-              <img src={question.imageCible} alt="Image cible" className="block max-h-72 w-auto select-none" />
+              <img src={question.imageCible} alt="Image cible" className="block max-h-[min(38dvh,280px)] max-w-full w-auto select-none" />
               {pinPos && (
                 <span
                   className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-white bg-accent shadow-lg"

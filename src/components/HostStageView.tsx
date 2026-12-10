@@ -60,38 +60,87 @@ export function HostStageQuestion({
   const tileOrder = [5, 10, 2, 13, 7, 8, 0, 15, 3, 12, 6, 9, 1, 14, 4, 11];
   const openTiles = new Set(tileOrder.slice(0, revealedTilesCount));
 
+  const showIllustration = Boolean(
+    questionPublique.imageIllustration &&
+      questionBrute.type !== 'revelation_progressive' &&
+      questionBrute.type !== 'epingle_image'
+  );
+  const showEpingleImage = Boolean(questionBrute.type === 'epingle_image' && questionPublique.imageCible);
+  const showProgressiveImage = Boolean(
+    questionBrute.type === 'revelation_progressive' &&
+      questionBrute.modeRevelation === 'image' &&
+      questionPublique.imageIllustration
+  );
+  const hasImage = showIllustration || showEpingleImage || showProgressiveImage;
+
+  const nbChoix =
+    questionBrute.type === 'vrai_faux'
+      ? 2
+      : Array.isArray(questionPublique.choix)
+      ? questionPublique.choix.length
+      : 0;
+  const choiceRows = nbChoix > 0 ? Math.ceil(nbChoix / 2) : 0;
+  const hasExtraBody =
+    questionBrute.type === 'audio_ecoute' ||
+    questionBrute.type === 'phrase_trous' ||
+    questionBrute.type === 'chasse_faute' ||
+    questionBrute.type === 'nuage_mots' ||
+    (questionBrute.type === 'revelation_progressive' && questionBrute.modeRevelation === 'indices');
+
+  const reservedPx =
+    380 +
+    (choiceRows > 0 ? choiceRows * 84 + 4 : 0) +
+    (questionBrute.type === 'nuage_mots' ? 220 : hasExtraBody ? 100 : 0);
+  const maxCapPx = choiceRows >= 2 ? 360 : choiceRows === 1 ? 420 : 460;
+  const imageMaxHeight = `clamp(120px, calc(100dvh - ${reservedPx}px), ${maxCapPx}px)`;
+
   return (
-    <div className="space-y-6">
-      <div className="rounded-3xl border border-white/15 bg-white/96 p-7 text-ink shadow-2xl sm:p-10">
-        <h2 className="text-center font-serif text-3xl font-bold leading-tight sm:text-4xl lg:text-5xl">
+    <div className={hasImage ? 'space-y-3 sm:space-y-4' : 'space-y-6'}>
+      <div
+        className={`rounded-3xl border border-white/15 bg-white/96 text-ink shadow-2xl ${
+          hasImage ? 'p-4 sm:p-6' : 'p-7 sm:p-10'
+        }`}
+      >
+        <h2
+          className={`text-center font-serif font-bold leading-tight ${
+            hasImage ? 'text-2xl sm:text-3xl lg:text-4xl' : 'text-3xl sm:text-4xl lg:text-5xl'
+          }`}
+        >
           {questionPublique.titre}
         </h2>
 
-        {questionPublique.imageIllustration && questionBrute.type !== 'revelation_progressive' && (
-          <div className="mt-6 flex justify-center">
+        {showIllustration && (
+          <div className={hasImage ? 'mt-3 sm:mt-4 flex justify-center' : 'mt-6 flex justify-center'}>
             <img
               src={questionPublique.imageIllustration}
               alt=""
-              className="max-h-[46vh] rounded-2xl border border-line object-contain shadow-sm"
+              style={{ maxHeight: imageMaxHeight }}
+              className="max-w-full w-auto rounded-2xl border border-line object-contain shadow-sm"
             />
           </div>
         )}
 
-        {questionBrute.type === 'epingle_image' && questionPublique.imageCible && (
-          <div className="mt-6 flex justify-center">
+        {showEpingleImage && (
+          <div className={hasImage ? 'mt-3 sm:mt-4 flex justify-center' : 'mt-6 flex justify-center'}>
             <img
               src={questionPublique.imageCible}
               alt="Support visuel"
-              className="max-h-[46vh] rounded-2xl border border-line object-contain shadow-sm"
+              style={{ maxHeight: imageMaxHeight }}
+              className="max-w-full w-auto rounded-2xl border border-line object-contain shadow-sm"
             />
           </div>
         )}
 
-        {questionBrute.type === 'revelation_progressive' && questionBrute.modeRevelation === 'image' && (
-          <div className="mt-6 flex justify-center">
-            <div className="relative overflow-hidden rounded-2xl border-4 border-deep shadow-lg">
+        {showProgressiveImage && (
+          <div className={hasImage ? 'mt-3 sm:mt-4 flex justify-center' : 'mt-6 flex justify-center'}>
+            <div className="relative inline-block max-w-full overflow-hidden rounded-2xl border-4 border-deep shadow-lg">
               {questionPublique.imageIllustration && (
-                <img src={questionPublique.imageIllustration} alt="" className="block max-h-[46vh] w-auto" />
+                <img
+                  src={questionPublique.imageIllustration}
+                  alt=""
+                  style={{ maxHeight: imageMaxHeight }}
+                  className="block max-w-full w-auto object-contain"
+                />
               )}
               <div className="absolute inset-0 grid grid-cols-4 grid-rows-4">
                 {Array.from({ length: 16 }, (_, idx) => {
@@ -224,7 +273,7 @@ export function HostStageQuestion({
 
       {/* Choix visibles sur le grand écran pour QCM, Vrai/Faux, Sondage et sous-formats QCM */}
       {(questionPublique.choix || questionBrute.type === 'vrai_faux') && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className={`grid sm:grid-cols-2 ${hasImage ? 'gap-3' : 'gap-4'}`}>
           {questionBrute.type === 'vrai_faux'
             ? [questionBrute.libelleVrai, questionBrute.libelleFaux].map((label, idx) => {
                 const pal = PALETTE_CHOIX[idx];
@@ -232,12 +281,24 @@ export function HostStageQuestion({
                   <div
                     key={idx}
                     style={{ backgroundColor: pal.bg }}
-                    className="tactile-btn flex items-center gap-4 rounded-2xl px-6 py-6 text-white shadow-lg"
+                    className={`tactile-btn flex items-center gap-4 rounded-2xl text-white shadow-lg ${
+                      hasImage ? 'px-5 py-4' : 'px-6 py-6'
+                    }`}
                   >
-                    <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-white/20">
-                      <FormeChoix index={idx} className="h-7 w-7" />
+                    <span
+                      className={`grid shrink-0 place-items-center rounded-xl bg-white/20 ${
+                        hasImage ? 'h-11 w-11' : 'h-14 w-14'
+                      }`}
+                    >
+                      <FormeChoix index={idx} className={hasImage ? 'h-6 w-6' : 'h-7 w-7'} />
                     </span>
-                    <span className="text-2xl font-bold sm:text-3xl lg:text-4xl">{label}</span>
+                    <span
+                      className={`font-bold ${
+                        hasImage ? 'text-xl sm:text-2xl lg:text-3xl' : 'text-2xl sm:text-3xl lg:text-4xl'
+                      }`}
+                    >
+                      {label}
+                    </span>
                   </div>
                 );
               })
@@ -248,13 +309,25 @@ export function HostStageQuestion({
                   <div
                     key={idx}
                     style={{ backgroundColor: pal.bg }}
-                    className="tactile-btn flex items-center justify-between gap-4 rounded-2xl px-6 py-5 text-white shadow-lg"
+                    className={`tactile-btn flex items-center justify-between gap-4 rounded-2xl text-white shadow-lg ${
+                      hasImage ? 'px-5 py-3.5' : 'px-6 py-5'
+                    }`}
                   >
                     <div className="flex items-center gap-4">
-                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/20">
-                        <FormeChoix index={idx} className="h-6 w-6" />
+                      <span
+                        className={`grid shrink-0 place-items-center rounded-xl bg-white/20 ${
+                          hasImage ? 'h-10 w-10' : 'h-12 w-12'
+                        }`}
+                      >
+                        <FormeChoix index={idx} className={hasImage ? 'h-5 w-5' : 'h-6 w-6'} />
                       </span>
-                      <span className="text-xl font-bold sm:text-2xl lg:text-3xl">{c}</span>
+                      <span
+                        className={`font-bold ${
+                          hasImage ? 'text-lg sm:text-xl lg:text-2xl' : 'text-xl sm:text-2xl lg:text-3xl'
+                        }`}
+                      >
+                        {c}
+                      </span>
                     </div>
                     {liveCount !== null && (
                       <span className="rounded-lg bg-black/25 px-3.5 py-1.5 font-mono text-xl font-extrabold sm:text-2xl">
@@ -548,7 +621,7 @@ function EpingleResultsOverlay({
   return (
     <div className="relative inline-block min-h-48 min-w-64 bg-paper">
       {question.imageCible && !question.imageCible.startsWith('media:') && (
-        <img src={question.imageCible} alt="Résultats sur image" className="block max-h-80 w-auto" />
+        <img src={question.imageCible} alt="Résultats sur image" className="block max-h-[min(42dvh,320px)] max-w-full w-auto" />
       )}
       {z.forme === 'cercle' ? (
         <div

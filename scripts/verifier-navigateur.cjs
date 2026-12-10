@@ -20,6 +20,7 @@ async function main() {
   const quizIndicesPath = path.join(scratchDir, 'quiz-indices-test.quiz.json');
   const quizCurseurPath = path.join(scratchDir, 'quiz-curseur-test.quiz.json');
   const quizLeaderboardPath = path.join(scratchDir, 'quiz-leaderboard-test.quiz.json');
+  const quizTimeoutImagePath = path.join(scratchDir, 'quiz-timeout-image-test.quiz.json');
   const toolRoot = path.join(process.env.LOCALAPPDATA, 'Programs', 'CodexCliTools');
   const { chromium, expect } = require(path.join(toolRoot, 'node_modules', '@playwright', 'test'));
 
@@ -416,12 +417,105 @@ async function main() {
       await p2.close();
     }
 
+    // 8. Vérifier la révélation automatique à l'expiration du temps ET le cadrage sans défilement avec grande image verticale
+    await hostPage.getByRole('button', { name: 'Quitter' }).click();
+    const tallSvg =
+      'data:image/svg+xml;utf8,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200" viewBox="0 0 800 1200"><rect width="800" height="1200" fill="#15383c"/><circle cx="400" cy="600" r="240" fill="#db663d"/><text x="400" y="615" font-size="72" text-anchor="middle" fill="#fff" font-family="sans-serif">800x1200</text></svg>'
+      );
+    const quizTimeoutImage = {
+      formatVersion: 1,
+      id: 'quiz-test-timeout-image',
+      titre: 'Test chrono et image',
+      niveau: 'B1',
+      creeLe: '2026-12-10T00:00:00.000Z',
+      modifieLe: '2026-12-10T00:00:00.000Z',
+      medias: {
+        m_tall: tallSvg,
+      },
+      questions: [
+        {
+          id: 'ti-1',
+          type: 'qcm_unique',
+          titre: 'Question test avec grande image verticale : quelle est la bonne réponse ?',
+          imageIllustration: 'media:m_tall',
+          choix: ['Réponse A', 'Réponse B', 'Réponse C', 'Réponse D'],
+          indexCorrect: 2,
+          dureeSecondes: 4,
+          multiplicateur: 'normal',
+        },
+      ],
+    };
+    fs.writeFileSync(quizTimeoutImagePath, JSON.stringify(quizTimeoutImage), 'utf8');
+    await hostPage.locator('input[type="file"]').setInputFiles(quizTimeoutImagePath);
+    await expect(hostPage.getByText(/Quiz « Test chrono et image » importé/)).toBeVisible({ timeout: 10000 });
+
+    const articleTimeoutImage = hostPage.locator('article').filter({ hasText: 'Test chrono et image' }).first();
+    await articleTimeoutImage.getByRole('button', { name: 'Lancer en direct' }).click();
+    await hostPage.getByLabel('Code enseignant').fill(teacherCode);
+    await hostPage.getByRole('button', { name: /Générer le code PIN/i }).click();
+    await expect(hostPage.getByText(/Salle d’attente/)).toBeVisible({ timeout: 10000 });
+    const pinTiBadge = await hostPage.getByText(/PIN : \d{3} \d{3}/).textContent();
+    const pinTi = pinTiBadge.replace(/\D/g, '');
+
+    const pTimeout = await context.newPage();
+    pTimeout.setViewportSize({ width: 390, height: 844 });
+    pTimeout.on('pageerror', (err) => errors.push(`pTimeout pageerror: ${err.message}`));
+    await pTimeout.goto(`${baseUrl}?pin=${pinTi}`, { waitUntil: 'networkidle' });
+    await pTimeout.getByLabel('Votre pseudo').fill('Nina');
+    await pTimeout.getByRole('button', { name: 'Entrer dans la salle' }).click();
+    await expect(hostPage.getByText('Salle d’attente (1 participant)')).toBeVisible({ timeout: 10000 });
+
+    try {
+      await hostPage.setViewportSize({ width: 1366, height: 768 });
+      await hostPage.getByRole('button', { name: 'Démarrer le quiz' }).click();
+      await expect(hostPage.getByText('Réponse C')).toBeVisible({ timeout: 10000 });
+      await hostPage.waitForTimeout(300);
+
+      for (const vp of [
+        { width: 1366, height: 768, file: '12-question-image-768p.png' },
+        { width: 1280, height: 720, file: '13-question-image-720p.png' },
+      ]) {
+        await hostPage.setViewportSize({ width: vp.width, height: vp.height });
+        await hostPage.waitForTimeout(150);
+        const layout = await hostPage.evaluate(() => {
+          const img = document.querySelector('main img');
+          const imgRect = img ? img.getBoundingClientRect() : null;
+          return {
+            scrollHeight: document.documentElement.scrollHeight,
+            innerHeight: window.innerHeight,
+            imgWidth: imgRect ? imgRect.width : 0,
+            imgHeight: imgRect ? imgRect.height : 0,
+          };
+        });
+        expect(layout.imgWidth).toBeGreaterThan(20);
+        expect(layout.imgHeight).toBeGreaterThan(40);
+        expect(layout.scrollHeight).toBeLessThanOrEqual(layout.innerHeight);
+
+        const lastChoiceBox = await hostPage.getByText('Réponse D').boundingBox();
+        expect(lastChoiceBox).not.toBeNull();
+        expect(lastChoiceBox.y + lastChoiceBox.height).toBeLessThanOrEqual(vp.height);
+        await hostPage.screenshot({ path: path.join(scratchDir, vp.file) });
+      }
+
+      // Ne clique sur AUCUNE réponse côté Nina et ne clique PAS sur « Révéler les résultats » :
+      // la page doit passer automatiquement aux résultats à l'expiration du chrono.
+      await expect(hostPage.getByText(/0 % de réussite \(0\/1\)/)).toBeVisible({ timeout: 10000 });
+      await expect(pTimeout.getByText('Temps écoulé')).toBeVisible({ timeout: 10000 });
+      await hostPage.screenshot({ path: path.join(scratchDir, '14-reveal-auto-timeout.png') });
+    } finally {
+      await hostPage.setViewportSize({ width: 1366, height: 900 });
+      await pTimeout.close();
+    }
+
     expect(errors).toEqual([]);
     console.log(JSON.stringify({ ok: true, pin, errors: 0 }));
   } finally {
     fs.rmSync(quizIndicesPath, { force: true });
     fs.rmSync(quizCurseurPath, { force: true });
     fs.rmSync(quizLeaderboardPath, { force: true });
+    fs.rmSync(quizTimeoutImagePath, { force: true });
     await browser.close();
   }
 }
