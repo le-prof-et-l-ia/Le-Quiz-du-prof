@@ -8,6 +8,7 @@ import {
   lireSyntheseVocale,
   resoudreMediaSrc,
 } from '../lib/mediaUtils';
+import ChampNombre from './ChampNombre';
 
 interface QuestionEditorFieldsProps {
   question: Question;
@@ -902,50 +903,54 @@ export default function QuestionEditorFields({
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">Minimum</label>
-            <input
-              type="number"
+            <ChampNombre
+              key={`${question.id}-min`}
+              entier={false}
               value={question.min}
-              onChange={(e) => onChangeQuestion({ ...question, min: Number(e.target.value) })}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+              onChange={(min) => onChangeQuestion({ ...question, min })}
+              className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">Maximum</label>
-            <input
-              type="number"
+            <ChampNombre
+              key={`${question.id}-max`}
+              entier={false}
               value={question.max}
-              onChange={(e) => onChangeQuestion({ ...question, max: Number(e.target.value) })}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+              onChange={(max) => onChangeQuestion({ ...question, max })}
+              className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">Pas</label>
-            <input
-              type="number"
-              step="any"
+            <ChampNombre
+              key={`${question.id}-pas`}
+              entier={false}
               min={0.01}
               value={question.pas}
-              onChange={(e) => onChangeQuestion({ ...question, pas: Math.max(0.01, Number(e.target.value) || 1) })}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+              onChange={(pas) => onChangeQuestion({ ...question, pas })}
+              className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">Valeur exacte</label>
-            <input
-              type="number"
+            <ChampNombre
+              key={`${question.id}-exacte`}
+              entier={false}
               value={question.valeurExacte}
-              onChange={(e) => onChangeQuestion({ ...question, valeurExacte: Number(e.target.value) })}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm font-bold"
+              onChange={(valeurExacte) => onChangeQuestion({ ...question, valeurExacte })}
+              className="w-full rounded-xl border bg-white px-3 py-2 text-sm font-bold"
             />
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted">Marge de tolérance (±)</label>
-            <input
-              type="number"
+            <ChampNombre
+              key={`${question.id}-marge`}
+              entier={false}
               min={0}
               value={question.margeTolerance}
-              onChange={(e) => onChangeQuestion({ ...question, margeTolerance: Math.max(0, Number(e.target.value)) })}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+              onChange={(margeTolerance) => onChangeQuestion({ ...question, margeTolerance })}
+              className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -1171,18 +1176,19 @@ export default function QuestionEditorFields({
 
             <label className="flex items-center gap-2 text-xs text-muted">
               Verrouiller les réponses pendant l’écoute (secondes) :
-              <input
-                type="number"
+              <ChampNombre
+                key={`${question.id}-lock`}
                 min={0}
                 max={30}
                 value={question.verrouillerPendantEcouteSecondes}
-                onChange={(e) =>
+                onChange={(verrouillerPendantEcouteSecondes) =>
                   onChangeQuestion({
                     ...question,
-                    verrouillerPendantEcouteSecondes: Math.max(0, Math.min(30, Number(e.target.value) || 0)),
+                    verrouillerPendantEcouteSecondes,
                   })
                 }
-                className="w-16 rounded-lg border border-line bg-white px-2 py-1 text-sm"
+                title="Durée entre 0 et 30 secondes"
+                className="w-16 rounded-lg border bg-white px-2 py-1 text-sm"
               />
             </label>
           </div>
@@ -1276,18 +1282,19 @@ export default function QuestionEditorFields({
           <label className="mb-1 block text-xs font-semibold text-muted">
             Nombre maximal de mots par participant (1 à 3)
           </label>
-          <input
-            type="number"
+          <ChampNombre
+            key={`${question.id}-maxmots`}
             min={1}
             max={3}
             value={question.maxMotsParJoueur}
-            onChange={(e) =>
+            onChange={(maxMotsParJoueur) =>
               onChangeQuestion({
                 ...question,
-                maxMotsParJoueur: Math.max(1, Math.min(3, Number(e.target.value) || 2)),
+                maxMotsParJoueur,
               })
             }
-            className="w-28 rounded-xl border border-line bg-white px-3 py-2 text-sm"
+            title="Entre 1 et 3 mots"
+            className="w-28 rounded-xl border bg-white px-3 py-2 text-sm"
           />
         </div>
       );

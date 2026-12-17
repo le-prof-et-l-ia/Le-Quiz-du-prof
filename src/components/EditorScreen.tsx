@@ -29,6 +29,7 @@ import { compresserImageEnDataUri, enregistrerMediaDansQuiz, resoudreMediaSrc } 
 import { creerId } from '../lib/textUtils';
 import { creerQuestionParDefaut, validerQuizDocument } from '../lib/validation';
 import AppHeader from './AppHeader';
+import ChampNombre from './ChampNombre';
 import PlayerInputs from './PlayerInputs';
 import QuestionEditorFields from './QuestionEditorFields';
 
@@ -406,18 +407,19 @@ export default function EditorScreen({
                   </button>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
                     Chrono (s)
-                    <input
-                      type="number"
+                    <ChampNombre
+                      key={questionActive.id}
                       min={5}
                       max={180}
                       value={questionActive.dureeSecondes}
-                      onChange={(e) =>
+                      onChange={(dureeSecondes) =>
                         updateQuestion({
                           ...questionActive,
-                          dureeSecondes: Math.max(5, Math.min(180, Number(e.target.value) || 20)),
+                          dureeSecondes,
                         })
                       }
-                      className="w-16 rounded-lg border border-line bg-white px-2 py-1 text-sm text-ink"
+                      title="Durée entre 5 et 180 secondes (ajustée automatiquement en quittant le champ)"
+                      className="w-16 rounded-lg border bg-white px-2 py-1 text-sm text-ink"
                     />
                   </label>
 

@@ -4,6 +4,7 @@ import { META_TYPES_QUESTIONS, QuestionType, QuizDocument } from '../types';
 import { construirePromptIa } from '../lib/aiPrompt';
 import { validerQuizDocument } from '../lib/validation';
 import { creerId } from '../lib/textUtils';
+import ChampNombre from './ChampNombre';
 
 interface AiGeneratorModalProps {
   onFermer: () => void;
@@ -121,14 +122,14 @@ export default function AiGeneratorModal({ onFermer, onQuizCree }: AiGeneratorMo
                 <label htmlFor="ai-nb" className="mb-1 block text-xs font-semibold text-muted">
                   Nombre de questions
                 </label>
-                <input
+                <ChampNombre
                   id="ai-nb"
-                  type="number"
                   min={2}
                   max={40}
                   value={nombreQuestions}
-                  onChange={(e) => setNombreQuestions(Math.max(2, Math.min(40, Number(e.target.value) || 10)))}
-                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm"
+                  onChange={setNombreQuestions}
+                  title="Entre 2 et 40 questions"
+                  className="w-full rounded-xl border bg-white px-3 py-2 text-sm"
                 />
               </div>
             </div>
